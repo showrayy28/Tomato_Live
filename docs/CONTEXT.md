@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 2.3  
-**Last Updated:** 26 December 2026 (C07 Complete)  
+**Version:** 2.4  
+**Last Updated:** 26 December 2026 (C08 Complete)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -409,20 +409,19 @@ Why snapshot-first?
 
 ### 4.4 Security (Basic)
 
-**Implemented (as of C07):**
+**Implemented (as of C08):**
 - JWT authentication (`HS256`, 2h expiry, `{ sub, role }`) via `src/utils/jwt.ts`
 - Role-based access control (`customer`, `restaurant`, `rider`, `admin`) via `authenticate` / `requireAuth` and `requireRole` in `src/api/middleware/auth.ts`
 - Password hashing with `bcryptjs` (cost factor 10, 72-byte max) and canonical sorted-key SHA-256 `hashRequest` via `src/utils/crypto.ts`; `password_hash` never returned or logged
 - Auth routes (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`) in `src/api/routes/auth.ts` with Zod v4 validation and uniform error envelopes
 - Evaluator actor seeding hook (`POST /api/eval/actors`) in `src/modules/eval/service.ts` + `src/api/routes/eval.ts`: flag-gated by strict `envBoolean` `ENABLE_EVAL_HOOKS` (`404` when disabled), atomic SQL upsert before Redis `GEOADD` (lng-first) + `EX 60` heartbeat + `EX 90` location hash, shared `ioredis` client in `src/redis/client.ts`
-- Idempotent order creation (`POST /api/orders`) in `src/modules/orders/{types,repository,service}.ts` + `src/api/routes/orders.ts`: `(customer_id, Idempotency-Key)` primary-key lock inside `withTx`, tolerant aliases, integer paise storage, atomic `PLACED` order + `PENDING` payment + `PLACED` event, `409 IDEMPOTENCY_CONFLICT` on changed payload
+- Idempotent order creation (`POST /api/orders`), participant retrieval (`GET /api/orders/:id` returning `404` for unauthorized callers to prevent enumeration), and state machine transitions (`POST /api/orders/:id/status` under `FOR UPDATE` lock with `ALLOWED_TRANSITIONS`, payment check, `order_events` audit trail, and atomic `dispatch_outbox` insert on `READY`)
 - Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
 - Secrets validated at startup from environment variables (`src/config.ts`)
 
-**Planned (C06–C18):**
-- Resource ownership checks (404, not 403, to prevent enumeration)
-- HMAC webhook verification with timing-safe compare
-- Parameterized SQL queries across all domain modules
+**Planned (C09–C18):**
+- HMAC webhook verification with timing-safe compare (C09)
+- Redis GEO location pings & heartbeat TTL (C10)
 - Rate limiting (optional bonus C18)
 
 **NOT implemented (out of scope):**

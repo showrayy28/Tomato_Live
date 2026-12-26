@@ -38,6 +38,25 @@ export interface OrderSummaryResponse {
   total: number;
 }
 
+export interface OrderDetailResponse extends OrderSummaryResponse {
+  payment_status: PaymentStatus;
+  assigned_rider_id: string | null;
+  restaurant_id: string;
+  customer_id: string;
+  delivery: Coordinates;
+  items: OrderItem[] | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export const OrderIdParamSchema = z.string().uuid('Order id must be a valid UUID');
+
+export const TransitionOrderStatusSchema = z.object({
+  status: z.enum(ORDER_STATUSES),
+  reason: z.string().trim().min(1).max(300).optional(),
+});
+export type TransitionOrderStatusInput = z.infer<typeof TransitionOrderStatusSchema>;
+
 const OrderItemSchema = z.object({
   name: z.string().trim().min(1, 'Item name is required').max(120),
   quantity: z.number().int('Item quantity must be an integer').positive('Item quantity must be > 0'),

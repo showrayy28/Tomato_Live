@@ -1,10 +1,19 @@
 import { withTx } from '../../db/transaction.js';
 import { AppError } from '../../errors.js';
 import { hashRequest } from '../../utils/crypto.js';
-import { OrderRepository, orderRepository } from './repository.js';
+import { TokenPayload } from '../../utils/jwt.js';
+import { OrderRepository, OrderRow, orderRepository } from './repository.js';
+import {
+  requiresSucceededPayment,
+  validateTransition,
+} from './stateMachine.js';
 import {
   IdempotencyKeyHeaderSchema,
+  OrderDetailResponse,
+  OrderIdParamSchema,
+  OrderStatus,
   OrderSummaryResponse,
+  TransitionOrderStatusSchema,
   parseCreateOrderInput,
 } from './types.js';
 
@@ -12,6 +21,97 @@ export interface CreateOrderResult {
   status: number;
   body: OrderSummaryResponse;
   replayed: boolean;
+}
+
+export interface TransitionOrderResult {
+  id: string;
+  status: OrderStatus;
+}
+
+function isOrderParticipant(order: OrderRow, user: TokenPayload): boolean {
+  if (user.role === 'admin') {
+    return true;
+  }
+  return (
+    order.customer_id === user.sub ||
+    order.restaurant_id === user.sub ||
+    order.assigned_rider_id === user.sub
+  );
+}
+
+function assertActorCanTransition(
+  order: OrderRow,
+  targetStatus: OrderStatus,
+  actor: TokenPayload
+): void {
+  switch (targetStatus) {
+    case 'ACCEPTED':
+    case 'READY': {
+      if (actor.role !== 'restaurant' || order.restaurant_id !== actor.sub) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          `Only the owning restaurant can mark an order as ${targetStatus}`
+        );
+      }
+      return;
+    }
+
+    case 'PICKED_UP':
+    case 'DELIVERED': {
+      if (actor.role !== 'rider' || order.assigned_rider_id !== actor.sub) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          `Only the assigned rider can mark an order as ${targetStatus}`
+        );
+      }
+      return;
+    }
+
+    case 'CANCELLED': {
+      if (actor.role === 'admin') {
+        return;
+      }
+      if (
+        actor.role === 'customer' &&
+        order.customer_id === actor.sub &&
+        order.status === 'PLACED'
+      ) {
+        return;
+      }
+      throw new AppError(
+        403,
+        'FORBIDDEN',
+        'Only the customer (while PLACED) or an admin can cancel this order'
+      );
+    }
+
+    case 'PLACED': {
+      throw new AppError(409, 'ILLEGAL_TRANSITION', 'Cannot transition order back to PLACED');
+    }
+  }
+}
+
+function toOrderDetailResponse(order: OrderRow): OrderDetailResponse {
+  return {
+    id: order.id,
+    status: order.status,
+    total: Number((order.total_amount_paise / 100).toFixed(2)),
+    payment_status: order.payment_status,
+    assigned_rider_id: order.assigned_rider_id,
+    restaurant_id: order.restaurant_id,
+    customer_id: order.customer_id,
+    delivery: {
+      lat: Number(order.delivery_lat),
+      lng: Number(order.delivery_lng),
+    },
+    items: order.items,
+    created_at:
+      order.created_at instanceof Date ? order.created_at.toISOString() : order.created_at,
+    updated_at:
+      order.updated_at instanceof Date ? order.updated_at.toISOString() : order.updated_at,
+  };
 }
 
 export class OrderService {
@@ -143,6 +243,88 @@ export class OrderService {
         status: 201,
         body: responseBody,
         replayed: false,
+      };
+    });
+  }
+
+  /**
+   * Retrieves an order for participants (customer, restaurant, assigned rider) or admin.
+   * Returns 404 (not 403) for unauthorized callers to prevent ID enumeration.
+   */
+  async getOrder(
+    rawOrderId: unknown,
+    actor: TokenPayload
+  ): Promise<OrderDetailResponse> {
+    const orderId = OrderIdParamSchema.parse(rawOrderId);
+    const order = await this.repo.findById(orderId);
+
+    if (!order || !isOrderParticipant(order, actor)) {
+      throw new AppError(404, 'ORDER_NOT_FOUND', 'Order does not exist');
+    }
+
+    return toOrderDetailResponse(order);
+  }
+
+  /**
+   * Transitions an order status inside a transaction under SELECT ... FOR UPDATE.
+   * Order of checks:
+   * 1. Lock order row (orders -> riders lock ordering invariant).
+   * 2. Hide non-existent or non-participant orders with 404.
+   * 3. Validate transition legality via ALLOWED_TRANSITIONS.
+   * 4. Enforce actor role and resource ownership for target status.
+   * 5. Enforce SUCCEEDED payment for ACCEPTED / READY.
+   * 6. Update status, write order_events audit row, and enqueue dispatch_outbox on READY.
+   */
+  async transitionStatus(
+    rawOrderId: unknown,
+    rawBody: unknown,
+    actor: TokenPayload
+  ): Promise<TransitionOrderResult> {
+    const orderId = OrderIdParamSchema.parse(rawOrderId);
+    const input = TransitionOrderStatusSchema.parse(rawBody);
+
+    return withTx(async (client) => {
+      const order = await this.repo.lockById(orderId, client);
+
+      if (!order || !isOrderParticipant(order, actor)) {
+        throw new AppError(404, 'ORDER_NOT_FOUND', 'Order does not exist');
+      }
+
+      validateTransition(order.status, input.status);
+      assertActorCanTransition(order, input.status, actor);
+
+      const paymentStatus = await this.repo.findPaymentStatusByOrderId(orderId, client);
+      if (requiresSucceededPayment(input.status) && paymentStatus !== 'SUCCEEDED') {
+        throw new AppError(
+          409,
+          'PAYMENT_REQUIRED',
+          'Order payment must be SUCCEEDED before this transition'
+        );
+      }
+
+      await this.repo.updateStatus(orderId, input.status, client);
+
+      let eventReason: string | null = input.reason ?? null;
+      if (input.status === 'CANCELLED' && paymentStatus === 'SUCCEEDED') {
+        eventReason = eventReason ? `${eventReason} (refund due)` : 'Refund due';
+      }
+
+      await this.repo.insertOrderEvent(
+        orderId,
+        input.status,
+        actor.sub,
+        eventReason,
+        client
+      );
+
+      // Outbox pattern: dispatch intent written atomically in the same transaction as READY
+      if (input.status === 'READY') {
+        await this.repo.insertDispatchOutbox(orderId, client);
+      }
+
+      return {
+        id: orderId,
+        status: input.status,
       };
     });
   }

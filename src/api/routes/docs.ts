@@ -364,6 +364,139 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/orders/{id}': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Retrieve an order by ID',
+        description:
+          'Returns order details to participants (customer, restaurant, assigned rider) or admin. Returns 404 for non-participants to prevent ID enumeration.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'Order details',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/OrderDetail' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid order UUID',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '404': {
+            description: 'Order not found or not accessible',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
+    },
+    '/api/orders/{id}/status': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Transition order status',
+        description:
+          'Transitions an order through the state machine under a SELECT ... FOR UPDATE row lock. ACCEPTED and READY require SUCCEEDED payment; READY atomically writes a dispatch_outbox row.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          }
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/TransitionOrderStatusRequest' }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'Status updated',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    id: { type: 'string', format: 'uuid' },
+                    status: { $ref: '#/components/schemas/OrderStatus' }
+                  },
+                  required: ['id', 'status']
+                }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid UUID or request body',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '403': {
+            description: 'Authenticated participant is not permitted to make this transition',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '404': {
+            description: 'Order not found or not accessible',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '409': {
+            description: 'Illegal transition or payment required',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
     }
   },
   components: {
@@ -534,18 +667,53 @@ export const openApiSpec = {
           }
         }
       },
+      OrderStatus: {
+        type: 'string',
+        enum: ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED']
+      },
       OrderSummary: {
         type: 'object',
         properties: {
           id: { type: 'string', format: 'uuid' },
           status: {
-            type: 'string',
-            enum: ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED'],
+            $ref: '#/components/schemas/OrderStatus',
             example: 'PLACED'
           },
           total: { type: 'number', example: 249.5, description: 'Order total in rupees' }
         },
         required: ['id', 'status', 'total']
+      },
+      OrderDetail: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          status: { $ref: '#/components/schemas/OrderStatus' },
+          total: { type: 'number', example: 249.5 },
+          payment_status: { type: 'string', enum: ['PENDING', 'SUCCEEDED', 'FAILED'] },
+          assigned_rider_id: { type: 'string', format: 'uuid', nullable: true },
+          restaurant_id: { type: 'string', format: 'uuid' },
+          customer_id: { type: 'string', format: 'uuid' },
+          delivery: {
+            type: 'object',
+            properties: {
+              lat: { type: 'number' },
+              lng: { type: 'number' }
+            },
+            required: ['lat', 'lng']
+          },
+          items: { type: 'array', nullable: true, items: { type: 'object' } },
+          created_at: { type: 'string', format: 'date-time' },
+          updated_at: { type: 'string', format: 'date-time' }
+        },
+        required: ['id', 'status', 'total', 'payment_status', 'restaurant_id', 'customer_id', 'delivery', 'created_at', 'updated_at']
+      },
+      TransitionOrderStatusRequest: {
+        type: 'object',
+        properties: {
+          status: { $ref: '#/components/schemas/OrderStatus' },
+          reason: { type: 'string', maxLength: 300, example: 'Restaurant ran out of stock' }
+        },
+        required: ['status']
       },
       Error: {
         type: 'object',
