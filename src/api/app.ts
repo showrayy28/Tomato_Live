@@ -5,9 +5,11 @@ import { healthCheck, readinessCheck } from './routes/health.js';
 import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
 import { authRouter } from './routes/auth.js';
 import { evalRouter } from './routes/eval.js';
+import { opsRouter } from './routes/ops.js';
 import { ordersRouter } from './routes/orders.js';
 import { paymentsRouter } from './routes/payments.js';
 import { ridersRouter } from './routes/riders.js';
+import { supportRouter } from './routes/support.js';
 import { trackingRouter } from './routes/tracking.js';
 
 export function createApp() {
@@ -42,6 +44,8 @@ export function createApp() {
   app.use('/api/orders', trackingRouter);
   app.use('/api/orders', ordersRouter);
   app.use('/api/riders', ridersRouter);
+  app.use('/api/support', supportRouter);
+  app.use('/api/ops', opsRouter);
 
   // Uniform JSON 404 handler for unknown routes (must come before errorHandler)
   app.use((req, _res, next) => {

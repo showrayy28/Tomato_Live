@@ -817,6 +817,74 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/support/ask': {
+      post: {
+        tags: ['Support'],
+        summary: 'Ask grounded AI customer support about an order',
+        description:
+          'Verifies order ownership (404 for non-owners), binds order_id server-side into real DB/Redis tool calls (ignoring any LLM-supplied IDs), caps LLM tool calling at 3 rounds with timeout, and falls back deterministically to a template answer when OPENAI_API_KEY is unset or the LLM fails.',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/SupportAskRequest' }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'Grounded support response',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/SupportAskResponse' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid order_id or empty question',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '403': {
+            description: 'Only customers and admins may use support ask',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '404': {
+            description: 'Order not found or not owned by caller',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          }
+        }
+      }
+    },
+    '/api/ops/delays': {
+      get: {
+        tags: ['Support'],
+        summary: 'List active orders with deterministic delay classification (admin only)',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': {
+            description: 'Active order delay classifications',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/OpsDelaysResponse' }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '403': {
+            description: 'Admin role required',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          }
+        }
+      }
     }
   },
   components: {
@@ -1130,6 +1198,54 @@ export const openApiSpec = {
           }
         },
         required: ['order_id', 'status', 'payment_status']
+      },
+      DelayCategory: {
+        type: 'string',
+        enum: [
+          'PAYMENT_PENDING',
+          'RIDER_NOT_ASSIGNED',
+          'RESTAURANT_PREPARATION_DELAY',
+          'RIDER_LOCATION_STALE',
+          'TRAVEL_ETA_EXCEEDED',
+          'UNKNOWN'
+        ]
+      },
+      SupportAskRequest: {
+        type: 'object',
+        properties: {
+          order_id: { type: 'string', format: 'uuid' },
+          question: { type: 'string', minLength: 1, maxLength: 1000, example: 'Where is my order?' }
+        },
+        required: ['order_id', 'question']
+      },
+      SupportAskResponse: {
+        type: 'object',
+        properties: {
+          answer: { type: 'string' },
+          category: { $ref: '#/components/schemas/DelayCategory' },
+          evidence: { type: 'array', items: { type: 'string' } }
+        },
+        required: ['answer', 'category', 'evidence']
+      },
+      OpsDelayItem: {
+        type: 'object',
+        properties: {
+          order_id: { type: 'string', format: 'uuid' },
+          status: { $ref: '#/components/schemas/OrderStatus' },
+          category: { $ref: '#/components/schemas/DelayCategory' },
+          created_at: { type: 'string', format: 'date-time' }
+        },
+        required: ['order_id', 'status', 'category', 'created_at']
+      },
+      OpsDelaysResponse: {
+        type: 'object',
+        properties: {
+          delays: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/OpsDelayItem' }
+          }
+        },
+        required: ['delays']
       },
       Error: {
         type: 'object',

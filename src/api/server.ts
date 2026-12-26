@@ -77,6 +77,13 @@ async function main(): Promise<void> {
 
     logger.info({ signal }, 'Shutting down API server gracefully');
 
+    // Safety timer prevents hung sockets from blocking container shutdown indefinitely
+    const forceExitTimer = setTimeout(() => {
+      logger.error('Graceful shutdown timed out; forcing exit');
+      process.exit(1);
+    }, 10_000);
+    forceExitTimer.unref();
+
     await new Promise<void>((resolve) => {
       server.close(() => resolve());
     });
@@ -98,6 +105,7 @@ async function main(): Promise<void> {
         : Promise.resolve(redis.disconnect()),
     ]);
 
+    clearTimeout(forceExitTimer);
     process.exit(0);
   };
 
