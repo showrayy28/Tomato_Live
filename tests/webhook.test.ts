@@ -442,4 +442,67 @@ describe('C09: Signed Payment Webhook Verification', () => {
     expect(mockPaymentEvents.has('evt_late_failed_2')).toBe(false);
     expect(mockOrderEvents).toHaveLength(1);
   });
+
+  it('accepts official nested contest webhook shape (payment.succeeded / payment.failed) and rejects unknown event type', async () => {
+    const rawSucceeded = JSON.stringify({
+      id: 'evt_official_1',
+      type: 'payment.succeeded',
+      data: {
+        order_id: orderId,
+        amount: 249.5,
+      },
+    });
+    const res = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', signRawBody(rawSucceeded))
+      .send(rawSucceeded);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      received: true,
+      event_id: 'evt_official_1',
+      order_id: orderId,
+      payment_status: 'SUCCEEDED',
+    });
+    expect(mockPayments.get(paymentId)?.status).toBe('SUCCEEDED');
+    expect(mockOrders.get(orderId)?.payment_status).toBe('SUCCEEDED');
+
+    const rawUnknown = JSON.stringify({
+      id: 'evt_official_unknown',
+      type: 'payment.refunded',
+      data: { order_id: orderId, amount: 249.5 },
+    });
+    const bad = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', signRawBody(rawUnknown))
+      .send(rawUnknown);
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('accepts official PAYMENT_WEBHOOK_SECRET in config.ts with precedence over legacy WEBHOOK_SECRET', async () => {
+    const prevOfficial = process.env.PAYMENT_WEBHOOK_SECRET;
+    const prevLegacy = process.env.WEBHOOK_SECRET;
+    try {
+      delete process.env.WEBHOOK_SECRET;
+      process.env.PAYMENT_WEBHOOK_SECRET = 'official-only-secret';
+      vi.resetModules();
+      const fresh = await import('../src/config.js');
+      expect(fresh.config.PAYMENT_WEBHOOK_SECRET).toBe('official-only-secret');
+      expect(fresh.config.WEBHOOK_SECRET).toBe('official-only-secret');
+
+      process.env.WEBHOOK_SECRET = 'legacy-secret';
+      vi.resetModules();
+      const both = await import('../src/config.js');
+      expect(both.config.PAYMENT_WEBHOOK_SECRET).toBe('official-only-secret');
+      expect(both.config.WEBHOOK_SECRET).toBe('official-only-secret');
+    } finally {
+      if (prevOfficial === undefined) delete process.env.PAYMENT_WEBHOOK_SECRET;
+      else process.env.PAYMENT_WEBHOOK_SECRET = prevOfficial;
+      if (prevLegacy === undefined) delete process.env.WEBHOOK_SECRET;
+      else process.env.WEBHOOK_SECRET = prevLegacy;
+    }
+  });
 });

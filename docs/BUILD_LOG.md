@@ -1025,7 +1025,7 @@ docs/CONTEXT.md
 
 #### C17: AI Support Assistant & Pre-Deploy Production Audit Fixes ✅
 - **Branch:** `feat/support`
-- **Commit:** Pending merge to `main`
+- **Commit:** `2d85ac0` → merged to `main` as `b8f2da4`
 - **Time:** 1.75 hours
 - **Completed:** 26 Dec 2026, 21:40 IST
 
@@ -1079,6 +1079,25 @@ docs/CONTEXT.md
 
 ---
 
+#### Evaluator Contract Compatibility & Free-Tier Deploy (`fix/eval-contract-compat`) ✅
+- **Branch:** `fix/eval-contract-compat`
+- **Commit:** Pending merge to `main`
+- **Completed:** 27 Dec 2026, 00:21 IST
+
+**What was fixed:**
+1. **`POST /api/eval/actors` (`src/modules/eval/service.ts`):** Added official count-mode payload support (`{ riders, restaurants, customers, near, rider_capacity? }`) with deterministic idempotent emails (`eval-<role>-<i>@tomato.eval`), 1 shared bcrypt hash, online Redis GEO/heartbeat/location seeding, and 2h signed JWT tokens returning `{ riders: [{ id, token, capacity }], restaurants: [{ id, token }], customers: [{ id, token }] }` while preserving full backward compatibility for the legacy array format.
+2. **`POST /api/payments/webhook` (`src/config.ts`, `src/modules/payments/service.ts`, `scripts/simulator.ts`):** Added `PAYMENT_WEBHOOK_SECRET` (with precedence over legacy `WEBHOOK_SECRET` fallback) and accepted both the official nested shape (`{ id, type: 'payment.succeeded' | 'payment.failed', data: { order_id, amount } }`) and the legacy flat shape while keeping raw-body HMAC-SHA256, `timingSafeEqual`, 300s replay window, `event_id` dedup, and `ALREADY_PAID` rollback unchanged.
+3. **Free-Tier Single-Service Blueprint (`render.yaml`):** Enabled `RUN_EMBEDDED_WORKER=true` and `ENABLE_EVAL_HOOKS=true`, switched secret key to `PAYMENT_WEBHOOK_SECRET`, and commented out the paid `$7/mo` worker service (`src/worker/index.ts` remains intact for horizontal scaling & walkthrough defense).
+4. **OpenAPI & Tests:** Updated `src/api/routes/docs.ts`, `tests/eval.test.ts` (+2), `tests/webhook.test.ts` (+2), `tests/simulator.test.ts`, and `tests/auditFixes.test.ts`.
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npx tsc --ignoreConfig --noEmit --strict ... scripts/simulator.ts` — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **15/15 test files passed, 124/124 tests passed** (`Duration 14.54s`)
+- ✅ Zero TypeScript `any` types across `src/`, `scripts/`, and `tests/`
+
+---
+
 ## 🚧 Current Status
 
 **Last Completed:** C17 - AI Support Assistant & Pre-Deploy Audit Fixes (**All Mandatory M1–M7 Complete! 🎉**)  
@@ -1129,7 +1148,7 @@ docs/CONTEXT.md
 | Commits | 23 | 17 | 🟢 On Track |
 | Time | 26h | 18.75h | 🟢 Ahead |
 | Phase | 4 of 5 | 4 (100% ✅) | 🟢 Good |
-| Tests Passing | All | 120/120 | 🟢 Green |
+| Tests Passing | All | 124/124 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---

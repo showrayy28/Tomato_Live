@@ -129,7 +129,7 @@ describe('Audit fixes regression suite (C06–C12)', () => {
     expect(dispatchOfferedRiderKey('o1', 'r1')).toBe(keysOfferedRiderKey('o1', 'r1'));
   });
 
-  it('places tomato-redis under services: in render.yaml without contradictory generateValue+sync flags', () => {
+  it('places tomato-redis under services: in render.yaml with free-tier embedded worker config', () => {
     const yaml = readFileSync(resolve('render.yaml'), 'utf8');
     const servicesIdx = yaml.indexOf('services:');
     const databasesIdx = yaml.indexOf('\ndatabases:');
@@ -140,5 +140,7 @@ describe('Audit fixes regression suite (C06–C12)', () => {
     expect(redisIdx).toBeGreaterThan(servicesIdx);
     expect(redisIdx).toBeLessThan(databasesIdx);
     expect(yaml).not.toMatch(/generateValue:\s*true\s*\r?\n\s*sync:\s*false/);
+    expect(yaml).toMatch(/RUN_EMBEDDED_WORKER\s*\r?\n\s*value:\s*true/);
+    expect(yaml).toContain('PAYMENT_WEBHOOK_SECRET');
   });
 });

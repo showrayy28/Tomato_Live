@@ -4,7 +4,7 @@ import { withTx } from '../../db/transaction.js';
 import { AppError } from '../../errors.js';
 import { verifyWebhookSignature } from './webhook.js';
 
-const RawWebhookPayloadSchema = z
+const FlatWebhookPayloadSchema = z
   .object({
     event_id: z.string().trim().min(1, 'event_id is required').max(255),
     order_id: z.string().uuid('order_id must be a valid UUID'),
@@ -32,6 +32,70 @@ const RawWebhookPayloadSchema = z
       });
     }
   });
+
+const OfficialWebhookPayloadSchema = z
+  .object({
+    id: z.string().trim().min(1, 'id is required').max(255),
+    type: z.enum(['payment.succeeded', 'payment.failed']),
+    data: z.object({
+      order_id: z.string().uuid('data.order_id must be a valid UUID'),
+      amount_paise: z.number().int().positive('data.amount_paise must be a positive integer').optional(),
+      amount: z.number().finite().positive('data.amount must be positive').optional(),
+    }),
+  })
+  .superRefine((payload, ctx) => {
+    if (payload.data.amount_paise === undefined && payload.data.amount === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['data', 'amount'],
+        message: 'Provide data.amount (rupees) or data.amount_paise (integer)',
+      });
+    }
+    if (
+      payload.data.amount_paise !== undefined &&
+      payload.data.amount !== undefined &&
+      Math.round(payload.data.amount * 100) !== payload.data.amount_paise
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['data', 'amount'],
+        message: 'data.amount and data.amount_paise must represent the same value',
+      });
+    }
+  });
+
+interface NormalizedWebhookPayload {
+  event_id: string;
+  order_id: string;
+  amount_paise: number;
+  status: 'SUCCEEDED' | 'FAILED';
+}
+
+function parseWebhookPayload(parsedJson: unknown): NormalizedWebhookPayload {
+  const isOfficialShape =
+    typeof parsedJson === 'object' &&
+    parsedJson !== null &&
+    ('data' in parsedJson || 'type' in parsedJson);
+
+  if (isOfficialShape) {
+    const official = OfficialWebhookPayloadSchema.parse(parsedJson);
+    return {
+      event_id: official.id,
+      order_id: official.data.order_id,
+      amount_paise:
+        official.data.amount_paise ?? Math.round(official.data.amount! * 100),
+      status: official.type === 'payment.succeeded' ? 'SUCCEEDED' : 'FAILED',
+    };
+  }
+
+  const flat = FlatWebhookPayloadSchema.parse(parsedJson);
+  return {
+    event_id: flat.event_id,
+    order_id: flat.order_id,
+    amount_paise: flat.amount_paise ?? Math.round(flat.amount! * 100),
+    status: flat.status,
+  };
+}
 
 export interface WebhookResult {
   received: true;
@@ -74,7 +138,7 @@ export async function processPaymentWebhook(
   const verification = verifyWebhookSignature(
     rawBody,
     signatureHeader,
-    config.WEBHOOK_SECRET
+    config.PAYMENT_WEBHOOK_SECRET
   );
 
   if (!verification.valid) {
@@ -92,8 +156,8 @@ export async function processPaymentWebhook(
     throw new AppError(400, 'INVALID_JSON', 'Webhook body is not valid JSON');
   }
 
-  const payload = RawWebhookPayloadSchema.parse(parsedJson);
-  const amountPaise = payload.amount_paise ?? Math.round(payload.amount! * 100);
+  const payload = parseWebhookPayload(parsedJson);
+  const amountPaise = payload.amount_paise;
 
   return withTx(async (client) => {
     // 1. Atomic idempotency guard on event_id

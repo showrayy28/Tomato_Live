@@ -13,7 +13,7 @@ import {
   riderLocationKey,
 } from '../../redis/keys.js';
 import { hashPassword } from '../../utils/crypto.js';
-import { UserRole } from '../../utils/jwt.js';
+import { UserRole, signToken } from '../../utils/jwt.js';
 
 export { HEARTBEAT_TTL_SECONDS, LOCATION_TTL_SECONDS, RIDERS_GEO_KEY };
 const NEAR_RADIUS_KM = 2;
@@ -116,15 +116,87 @@ export const SeedActorsSchema = z
     });
   });
 
+const MAX_COUNT_PER_ROLE = 500;
+
+export const CountSeedActorsSchema = z
+  .object({
+    near: CoordinateSchema.optional(),
+    customers: z
+      .number()
+      .int('customers must be an integer')
+      .min(0, 'customers must be >= 0')
+      .max(MAX_COUNT_PER_ROLE, `customers must be <= ${MAX_COUNT_PER_ROLE}`)
+      .default(0),
+    restaurants: z
+      .number()
+      .int('restaurants must be an integer')
+      .min(0, 'restaurants must be >= 0')
+      .max(MAX_COUNT_PER_ROLE, `restaurants must be <= ${MAX_COUNT_PER_ROLE}`)
+      .default(0),
+    riders: z
+      .number()
+      .int('riders must be an integer')
+      .min(0, 'riders must be >= 0')
+      .max(MAX_COUNT_PER_ROLE, `riders must be <= ${MAX_COUNT_PER_ROLE}`)
+      .default(0),
+    rider_capacity: z
+      .number()
+      .int('rider_capacity must be an integer')
+      .min(1, 'rider_capacity must be between 1 and 10')
+      .max(10, 'rider_capacity must be between 1 and 10')
+      .default(1),
+  })
+  .superRefine((data, ctx) => {
+    if ((data.restaurants > 0 || data.riders > 0) && !data.near) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['near'],
+        message: 'near { lat, lng } is required when seeding restaurants or riders by count',
+      });
+    }
+  });
+
 export interface SeededActor {
   id: string;
   email: string;
 }
 
-export interface SeedActorsResult {
+export interface SeededTokenActor {
+  id: string;
+  token: string;
+}
+
+export interface SeededTokenRider {
+  id: string;
+  token: string;
+  capacity: number;
+}
+
+export interface ArraySeedActorsResult {
   customers: SeededActor[];
   restaurants: SeededActor[];
   riders: SeededActor[];
+}
+
+export interface CountSeedActorsResult {
+  customers: SeededTokenActor[];
+  restaurants: SeededTokenActor[];
+  riders: SeededTokenRider[];
+}
+
+export type SeedActorsResult = ArraySeedActorsResult | CountSeedActorsResult;
+
+function isCountPayload(rawBody: unknown): boolean {
+  if (typeof rawBody !== 'object' || rawBody === null) {
+    return false;
+  }
+  const obj = rawBody as Record<string, unknown>;
+  return (
+    typeof obj.riders === 'number' ||
+    typeof obj.restaurants === 'number' ||
+    typeof obj.customers === 'number' ||
+    typeof obj.rider_capacity === 'number'
+  );
 }
 
 interface UserRow {
@@ -257,14 +329,136 @@ async function writeRiderHotState(riders: RiderLocationSeed[]): Promise<void> {
   }
 }
 
+async function seedActorsByCount(rawBody: unknown): Promise<CountSeedActorsResult> {
+  const input = CountSeedActorsSchema.parse(rawBody);
+  const ephemeralPassword = randomBytes(24).toString('base64url');
+  const sharedHash = await hashPassword(ephemeralPassword);
+
+  const { result, riderLocations } = await withTx(async (client) => {
+    const seededCustomers: SeededTokenActor[] = [];
+    const seededRestaurants: SeededTokenActor[] = [];
+    const seededRiders: SeededTokenRider[] = [];
+    const locationsToWrite: RiderLocationSeed[] = [];
+
+    for (let i = 0; i < input.customers; i += 1) {
+      const email = `eval-customer-${i}@tomato.eval`;
+      const actor = await upsertUser(
+        client,
+        email,
+        'customer',
+        `Eval Customer ${i}`,
+        sharedHash
+      );
+      seededCustomers.push({
+        id: actor.id,
+        token: signToken(actor.id, 'customer'),
+      });
+    }
+
+    for (let i = 0; i < input.restaurants; i += 1) {
+      const email = `eval-restaurant-${i}@tomato.eval`;
+      const actor = await upsertUser(
+        client,
+        email,
+        'restaurant',
+        `Eval Restaurant ${i}`,
+        sharedHash
+      );
+      const coords = randomPointWithinKm(
+        input.near!.lat,
+        input.near!.lng,
+        NEAR_RADIUS_KM
+      );
+
+      await client.query(
+        `INSERT INTO restaurants (id, lat, lng)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO NOTHING`,
+        [actor.id, coords.lat, coords.lng]
+      );
+      seededRestaurants.push({
+        id: actor.id,
+        token: signToken(actor.id, 'restaurant'),
+      });
+    }
+
+    for (let i = 0; i < input.riders; i += 1) {
+      const email = `eval-rider-${i}@tomato.eval`;
+      const actor = await upsertUser(
+        client,
+        email,
+        'rider',
+        `Eval Rider ${i}`,
+        sharedHash
+      );
+      const coords = randomPointWithinKm(
+        input.near!.lat,
+        input.near!.lng,
+        NEAR_RADIUS_KM
+      );
+
+      const insertedRider = await client.query<{ capacity: number }>(
+        `INSERT INTO riders (id, capacity)
+         VALUES ($1, $2)
+         ON CONFLICT (id) DO NOTHING
+         RETURNING capacity`,
+        [actor.id, input.rider_capacity]
+      );
+
+      let actualCapacity = insertedRider.rows[0]?.capacity;
+      if (actualCapacity === undefined) {
+        const existingRider = await client.query<{ capacity: number }>(
+          `SELECT capacity FROM riders WHERE id = $1`,
+          [actor.id]
+        );
+        actualCapacity = existingRider.rows[0]?.capacity ?? input.rider_capacity;
+      }
+
+      seededRiders.push({
+        id: actor.id,
+        token: signToken(actor.id, 'rider'),
+        capacity: Number(actualCapacity),
+      });
+      locationsToWrite.push({
+        id: actor.id,
+        lat: coords.lat,
+        lng: coords.lng,
+      });
+    }
+
+    return {
+      result: {
+        customers: seededCustomers,
+        restaurants: seededRestaurants,
+        riders: seededRiders,
+      },
+      riderLocations: locationsToWrite,
+    };
+  });
+
+  // Hot/cold split: write Redis GEO + TTL heartbeat strictly after SQL commit
+  await writeRiderHotState(riderLocations);
+
+  return result;
+}
+
 /**
  * Seeds customers, restaurants, and riders idempotently in one SQL transaction,
  * then writes rider geo coordinates and heartbeat TTL keys to Redis after commit.
+ * Supports both:
+ * 1. Official contest count format: { riders, restaurants, customers, near, rider_capacity? }
+ *    returning { riders: [{ id, token, capacity }], restaurants: [{ id, token }], customers: [{ id, token }] }
+ * 2. Legacy array format: { near?, customers: [...], restaurants: [...], riders: [...] }
+ *    returning { customers: [{ id, email }], restaurants: [{ id, email }], riders: [{ id, email }] }
  * Returns 404 when ENABLE_EVAL_HOOKS is disabled.
  */
 export async function seedActors(rawBody: unknown): Promise<SeedActorsResult> {
   if (!config.ENABLE_EVAL_HOOKS) {
     throw new AppError(404, 'NOT_FOUND', 'Evaluator hooks are disabled');
+  }
+
+  if (isCountPayload(rawBody)) {
+    return seedActorsByCount(rawBody);
   }
 
   const input = SeedActorsSchema.parse(rawBody);

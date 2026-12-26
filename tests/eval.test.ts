@@ -106,9 +106,17 @@ const {
         const capacity = Number(params[1]);
         if (!riders.has(id)) {
           riders.set(id, { id, capacity });
-          return { rows: [], rowCount: 1 };
+          return { rows: [{ capacity }], rowCount: 1 };
         }
         return { rows: [], rowCount: 0 };
+      }
+
+      if (normalized.startsWith('SELECT capacity FROM riders WHERE id = $1')) {
+        const found = riders.get(String(params[0]));
+        if (!found) {
+          return { rows: [], rowCount: 0 };
+        }
+        return { rows: [{ capacity: found.capacity }], rowCount: 1 };
       }
 
       throw new Error(`Unexpected SQL query in eval.test.ts: ${normalized}`);
@@ -186,6 +194,7 @@ import {
   LOCATION_TTL_SECONDS,
   RIDERS_GEO_KEY,
 } from '../src/modules/eval/service.js';
+import { verifyToken } from '../src/utils/jwt.js';
 
 function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -373,6 +382,65 @@ describe('C06: Evaluator Actor Seeding', () => {
       .send({
         riders: [{ email: 'nocord@example.com', capacity: 2 }],
       });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('supports official count format returning signed JWT tokens, rider capacity, and online Redis state', async () => {
+    const near = { lat: 28.61, lng: 77.2 };
+
+    const res = await request(app)
+      .post('/api/eval/actors')
+      .send({
+        riders: 3,
+        restaurants: 2,
+        customers: 2,
+        near,
+        rider_capacity: 2,
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.riders).toHaveLength(3);
+    expect(res.body.restaurants).toHaveLength(2);
+    expect(res.body.customers).toHaveLength(2);
+    expect(mockHash).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual(['tx:start', 'tx:commit', 'redis:exec']);
+
+    for (const rider of res.body.riders as Array<{ id: string; token: string; capacity: number }>) {
+      expect(rider.capacity).toBe(2);
+      const claims = verifyToken(rider.token);
+      expect(claims.sub).toBe(rider.id);
+      expect(claims.role).toBe('rider');
+    }
+    for (const restaurant of res.body.restaurants as Array<{ id: string; token: string }>) {
+      const claims = verifyToken(restaurant.token);
+      expect(claims.sub).toBe(restaurant.id);
+      expect(claims.role).toBe('restaurant');
+    }
+    for (const customer of res.body.customers as Array<{ id: string; token: string }>) {
+      const claims = verifyToken(customer.token);
+      expect(claims.sub).toBe(customer.id);
+      expect(claims.role).toBe('customer');
+    }
+
+    const geoaddOps = mockRedisOps.filter((o) => o.op === 'geoadd');
+    expect(geoaddOps).toHaveLength(3);
+    const second = await request(app)
+      .post('/api/eval/actors')
+      .send({ riders: 3, restaurants: 2, customers: 2, near, rider_capacity: 5 });
+    expect(second.status).toBe(201);
+    expect(second.body.riders.map((r: { id: string }) => r.id)).toEqual(
+      res.body.riders.map((r: { id: string }) => r.id)
+    );
+    // Existing DB capacity is preserved safely without violating capacity_check
+    expect(second.body.riders[0].capacity).toBe(2);
+  });
+
+  it('rejects count format without near when seeding restaurants or riders', async () => {
+    const res = await request(app)
+      .post('/api/eval/actors')
+      .send({ riders: 2, rider_capacity: 2 });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
