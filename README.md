@@ -47,10 +47,10 @@
 - `GET /api/orders/:id/track` (`text/event-stream`)
 - `POST /api/support/ask` (`{ answer, category, evidence }`)
 
-### Bonus Features (Optional)
-- 🔄 **Rate Limiting**: Redis Lua-based sliding window (behind feature flag)
-- 📈 **Surge Pricing**: Zone-based demand detection with dynamic rider scoring (behind flag)
-- 🚚 **Order Batching**: Two-order assignment with route optimization (behind flag)
+### Bonus Features
+- ✅ **Rate Limiting (B1)**: Atomic Redis Lua sliding-window (`RATE_LIMITING_ENABLED`, exempts `/api/eval/*`, `/health`, `/ready`, `/docs`, `/api/payments/webhook`)
+- 🔄 **Surge Pricing**: Zone-based demand detection with dynamic rider scoring (optional C19)
+- 🔄 **Order Batching**: Two-order assignment with route optimization (optional C20)
 
 ### Technical Highlights
 - **Zero Duplicate Assignments**: Partial unique index + row locks
@@ -295,7 +295,7 @@ npm start              # Run compiled API (node dist/api/server.js)
 npm run start:worker   # Run compiled worker (node dist/worker/index.js)
 npm run migrate        # Apply SQL migrations via tsx (reads src/db/migrations/*.sql)
 npm run simulator      # Run dispatch load simulator against live URL
-npm run test           # Run full Vitest suite (15 files, 120 tests)
+npm run test           # Run full Vitest suite (16 files, 130 tests)
 npm run test:watch     # Run tests in watch mode
 ```
 
@@ -365,8 +365,8 @@ npm test
 
 ```bash
 npm test
-# Test Files  15 passed (15)
-#      Tests  120 passed (120)
+# Test Files  16 passed (16)
+#      Tests  130 passed (130)
 ```
 
 Covers schema constraints (`schema.test.ts`), JWT auth & RBAC (`auth.test.ts`), eval actor seeding (`eval.test.ts`), idempotent orders & 10x concurrency (`orders.test.ts`), order state machine & cancel release (`stateMachine.test.ts`), raw-body HMAC webhook & `ALREADY_PAID` rollback (`webhook.test.ts`), Redis-only GPS pings (`location.test.ts`), 3-phase outbox publisher (`outbox.test.ts`), 20x atomic dispatch (`dispatch.test.ts`), audit regressions (`auditFixes.test.ts`), accept-vs-timeout race & reconciler (`offerRace.test.ts`), double-delivery protection (`delivery.test.ts`), simulator contracts (`simulator.test.ts`), SSE tracking & ETA (`tracking.test.ts`), and grounded AI support & prompt-injection immunity (`support.test.ts`).
@@ -443,9 +443,9 @@ tomato-live/
 
 ## 📊 Build Status
 
-**Progress:** 17/23 commits (73.9%) — **All Mandatory Features (M1–M7) Complete ✅**  
-**Tests:** 15/15 test files passing (124/124 tests)  
-**Last Updated:** 26 Dec 2026  
+**Progress:** 18/23 commits (78.3%) — **All Mandatory Features (M1–M7) + B1 Rate Limiting Complete ✅**  
+**Tests:** 16/16 test files passing (130/130 tests)  
+**Last Updated:** 27 Dec 2026  
 **See:** [docs/BUILD_LOG.md](./docs/BUILD_LOG.md)
 
 ---

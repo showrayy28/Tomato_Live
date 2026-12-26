@@ -10,6 +10,7 @@ import {
 } from '../../utils/crypto.js';
 import { USER_ROLES, UserRole, isUserRole, signToken } from '../../utils/jwt.js';
 import { authenticate } from '../middleware/auth.js';
+import { RATE_LIMIT_CONFIGS, rateLimit } from '../middleware/ratelimit.js';
 
 export const authRouter = Router();
 
@@ -79,7 +80,10 @@ function toPublicUser(row: PublicUserRow): PublicUser {
  * POST /api/auth/register
  * Creates a new user with a bcrypt-hashed password and returns a JWT token.
  */
-authRouter.post('/register', async (req: Request, res: Response): Promise<void> => {
+authRouter.post(
+  '/register',
+  rateLimit('auth', RATE_LIMIT_CONFIGS.auth),
+  async (req: Request, res: Response): Promise<void> => {
   const input = RegisterSchema.parse(req.body);
 
   if (
@@ -122,7 +126,10 @@ authRouter.post('/register', async (req: Request, res: Response): Promise<void> 
  * POST /api/auth/login
  * Authenticates a user by email and password and returns a JWT token.
  */
-authRouter.post('/login', async (req: Request, res: Response): Promise<void> => {
+authRouter.post(
+  '/login',
+  rateLimit('auth', RATE_LIMIT_CONFIGS.auth),
+  async (req: Request, res: Response): Promise<void> => {
   const input = LoginSchema.parse(req.body);
 
   const result = await pool.query<AuthUserRow>(

@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 3.4  
-**Last Updated:** 26 December 2026 (C17 + Pre-Deploy Audit Complete — All M1–M7 Done)  
+**Version:** 3.5  
+**Last Updated:** 27 December 2026 (C18 Rate Limiting Complete + Eval Compat Merged)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -409,7 +409,7 @@ Why snapshot-first?
 
 ### 4.4 Security (Basic)
 
-**Implemented (as of C17 + Pre-Deploy Audit):**
+**Implemented (as of C18):**
 - JWT authentication (`HS256`, 2h expiry, `{ sub, role }`) via `src/utils/jwt.ts`
 - Role-based access control (`customer`, `restaurant`, `rider`, `admin`) via `authenticate` / `requireAuth` and `requireRole` in `src/api/middleware/auth.ts`
 - Password hashing with `bcryptjs` (cost factor 10, 72-byte max) and canonical sorted-key SHA-256 `hashRequest` via `src/utils/crypto.ts`; `password_hash` never returned or logged
@@ -426,11 +426,13 @@ Why snapshot-first?
 - Dispatch simulator (`scripts/simulator.ts`, `package.json` `"simulator"` script, `tests/simulator.test.ts`): strict TS CLI driving only public endpoints (`eval/actors`, `auth/login`, `riders/:id/location`, `orders`, signed `payments/webhook`, `orders/:id/status`, `riders/:id/offers`, `accept`), `p50`/`p95` dispatch latency percentiles, and SQL invariant checks (duplicate assignments + rider capacity) with honest `SKIPPED` state when DB unavailable
 - Real-time SSE tracking & ETA (`src/utils/haversine.ts`, `src/modules/tracking/{eta,publisher,sse}.ts`, `src/api/routes/tracking.ts`): verbatim `GET /api/orders/:id/track` (`text/event-stream`), JSON `404` ownership check before headers, dedicated `createSubscriber()` subscribed before immediate `snapshot`, 15s `: keepalive`, Redis-only hot-path fan-out (`rider:{id}:active_orders`), 2-leg pre-pickup vs 1-leg post-pickup Haversine ETA (`is_approximate: true`, `null` when stale/missing/terminal)
 - AI support assistant & ops delay view (`src/modules/support/{tools,service}.ts`, `src/api/routes/{support,ops}.ts`): verbatim `POST /api/support/ask` (5/5 evaluator endpoints live), `404` ownership check, server-bound `order_id` ignoring LLM-supplied arguments, native `fetch` OpenAI tool calling (max 3 rounds + timeout), deterministic template fallback, 6-category delay classifier, and admin-only `GET /api/ops/delays`; pre-deploy hardening (`npm start`/`start:worker`, `sslmode=require`, `render.yaml` runtime migrations, 10s shutdown safety timeout, refreshed `README.md`)
+- Evaluator contract compatibility (`fix/eval-contract-compat`): count-mode `POST /api/eval/actors` returning JWT tokens + capacity (legacy arrays retained), nested `payment.succeeded`/`payment.failed` webhook shape + `PAYMENT_WEBHOOK_SECRET` (precedence over `WEBHOOK_SECRET`), and ₹0 free-tier `render.yaml` (`RUN_EMBEDDED_WORKER=true`)
+- Redis Lua sliding-window rate limiting (`src/redis/scripts/ratelimit.lua`, `src/api/middleware/ratelimit.ts`): flag-gated by `RATE_LIMITING_ENABLED`, atomic server-`TIME` sorted-set window, exempts `/api/eval/*`, `/health`, `/ready`, `/docs`, `/api/payments/webhook`, simulator-safe limits (`orders` 60/min, `location` 60/min, `support` 30/min, `auth` 300/min), `429 RATE_LIMITED` + `Retry-After`, fail-open on Redis error
 - Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
 - Secrets validated at startup from environment variables (`src/config.ts`)
 
-**Planned (Optional / Release — C18–C23):**
-- Optional bonuses (`RATE_LIMITING_ENABLED`, `SURGE_ENABLED`, `BATCHING_ENABLED`), `ARCHITECTURE.md` / `AI_USAGE.md`, live simulator evidence, and `v1.0.0` release tag
+**Planned (Deploy & Release):**
+- Live Render deploy + real simulator evidence (`simulator-output.txt`), `ARCHITECTURE.md` / `AI_USAGE.md` (C21), and `v1.0.0` release tag (C23)
 
 **NOT implemented (out of scope):**
 - HTTPS termination (delegated to hosting platform)
