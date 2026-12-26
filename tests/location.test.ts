@@ -144,7 +144,7 @@ describe('C10: Rider Location Pings with Heartbeat', () => {
   });
 
   it('writes GEOADD (lng first), EX 60 heartbeat, and EX 90 location hash in Redis with zero SQL writes', async () => {
-    const ts = 1766762400000;
+    const ts = Date.now();
     const res = await request(app)
       .post(`/api/riders/${riderId}/location`)
       .set('Authorization', `Bearer ${riderToken}`)
@@ -199,10 +199,11 @@ describe('C10: Rider Location Pings with Heartbeat', () => {
   });
 
   it('reports offline when heartbeat expires while preserving location cache independently', async () => {
+    const ts = Date.now();
     await request(app)
       .post(`/api/riders/${riderId}/location`)
       .set('Authorization', `Bearer ${riderToken}`)
-      .send({ lat: 12.9716, lng: 77.5946, timestamp: 1766762400000 });
+      .send({ lat: 12.9716, lng: 77.5946, timestamp: ts });
 
     // Simulate 60s heartbeat expiry while 90s location hash is still present
     mockStrings.delete(riderHeartbeatKey(riderId));
@@ -211,12 +212,31 @@ describe('C10: Rider Location Pings with Heartbeat', () => {
     expect(await getRiderLocation(riderId)).toEqual({
       lat: 12.9716,
       lng: 77.5946,
-      timestamp: 1766762400000,
+      timestamp: ts,
     });
 
     // Simulate 90s location expiry
     mockHashes.delete(riderLocationKey(riderId));
     expect(await getRiderLocation(riderId)).toBeNull();
+  });
+
+  it('rejects stale or far-future client timestamps outside ±24 hours with 400 VALIDATION_ERROR', async () => {
+    const twentyFiveHoursMs = 25 * 60 * 60 * 1000;
+
+    const stale = await request(app)
+      .post(`/api/riders/${riderId}/location`)
+      .set('Authorization', `Bearer ${riderToken}`)
+      .send({ lat: 12.9716, lng: 77.5946, timestamp: Date.now() - twentyFiveHoursMs });
+    expect(stale.status).toBe(400);
+    expect(stale.body.error.code).toBe('VALIDATION_ERROR');
+
+    const future = await request(app)
+      .post(`/api/riders/${riderId}/location`)
+      .set('Authorization', `Bearer ${riderToken}`)
+      .send({ lat: 12.9716, lng: 77.5946, timestamp: Date.now() + twentyFiveHoursMs });
+    expect(future.status).toBe(400);
+    expect(future.body.error.code).toBe('VALIDATION_ERROR');
+    expect(mockRedis.multi).not.toHaveBeenCalled();
   });
 
   it('documents POST /api/riders/{id}/location in OpenAPI spec', () => {

@@ -58,6 +58,7 @@ const {
     request_sha256: string;
     response_status: number | null;
     response_body: unknown;
+    expires_at: Date;
   }
 
   const restaurants = new Map<string, MockRestaurant>();
@@ -105,7 +106,9 @@ const {
           const key = String(params[1]);
           const requestSha256 = String(params[2]);
           const compositeKey = `${scope}:${key}`;
-          if (idempotencyKeys.has(compositeKey)) {
+          const existing = idempotencyKeys.get(compositeKey);
+          const now = Date.now();
+          if (existing && existing.expires_at.getTime() > now) {
             return { rows: [], rowCount: 0 };
           }
           idempotencyKeys.set(compositeKey, {
@@ -114,14 +117,18 @@ const {
             request_sha256: requestSha256,
             response_status: null,
             response_body: null,
+            expires_at: new Date(now + 24 * 60 * 60 * 1000),
           });
           return { rows: [{ key }], rowCount: 1 };
         }
 
         if (normalized.includes('FROM idempotency_keys WHERE scope = $1 AND key = $2')) {
+          if (!normalized.includes('expires_at > now()')) {
+            throw new Error('findIdempotencyKey MUST check expires_at > now()');
+          }
           const compositeKey = `${String(params[0])}:${String(params[1])}`;
           const row = idempotencyKeys.get(compositeKey);
-          if (!row) {
+          if (!row || row.expires_at.getTime() <= Date.now()) {
             return { rows: [], rowCount: 0 };
           }
           return {
@@ -482,6 +489,34 @@ describe('C07: Idempotent Order Creation', () => {
     expect(first.body.error.code).toBe('RESTAURANT_NOT_FOUND');
     expect(mockIdempotencyKeys.size).toBe(0);
     expect(mockOrders.size).toBe(0);
+  });
+
+  it('replaces an expired idempotency key (>24h old) and creates a new order cleanly', async () => {
+    const key = 'expiring-key-1';
+
+    const first = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .set('Idempotency-Key', key)
+      .send({ restaurant_id: restaurantId, total: 100 });
+    expect(first.status).toBe(201);
+
+    // Expire the stored idempotency row
+    const stored = mockIdempotencyKeys.get(`${customerId}:${key}`);
+    expect(stored).toBeDefined();
+    stored!.expires_at = new Date(Date.now() - 1000);
+
+    const second = await request(app)
+      .post('/api/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .set('Idempotency-Key', key)
+      .send({ restaurant_id: restaurantId, total: 250 });
+
+    expect(second.status).toBe(201);
+    expect(second.body.id).not.toBe(first.body.id);
+    expect(second.body.total).toBe(250);
+    expect(second.headers['idempotency-replayed']).toBeUndefined();
+    expect(mockOrders.size).toBe(2);
   });
 
   it('documents POST /api/orders in OpenAPI spec', () => {

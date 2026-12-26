@@ -15,19 +15,22 @@ export interface OutboxPublisherHandle {
 }
 
 /**
- * Polls up to 50 unpublished dispatch_outbox rows using FOR UPDATE SKIP LOCKED,
- * enqueues each as an idempotent BullMQ job (dispatch-{outbox.id}), and marks
- * published_at = now().
+ * Polls up to 50 unpublished dispatch_outbox rows, enqueues each as an idempotent
+ * BullMQ job (dispatch-{outbox.id}) strictly OUTSIDE any SQL transaction, and then
+ * marks published_at = now() in a short follow-up transaction.
  *
- * Crash safety:
- * - If enqueue fails, transaction rolls back and row remains unpublished for retry.
- * - If process crashes after enqueue but before COMMIT, next tick re-enqueues the
- *   exact same jobId, which BullMQ deduplicates harmlessly.
+ * Crash & Lock safety:
+ * - Zero Postgres row locks are held during Redis I/O (BullMQ enqueue).
+ * - If enqueue fails, published_at is never updated so the next tick retries every
+ *   unpublished row; BullMQ deduplicates identical jobId values harmlessly.
+ * - If multiple pollers briefly read the same row before published_at commits,
+ *   the colon-free jobId (`dispatch-{outbox.id}`) guarantees idempotent enqueue.
  */
 export async function publishOutboxBatch(
   limit: number = OUTBOX_BATCH_LIMIT
 ): Promise<number> {
-  return withTx(async (client) => {
+  // Phase 1: short read transaction (releases locks immediately before Redis I/O)
+  const rows = await withTx(async (client) => {
     const result = await client.query<OutboxRow>(
       `SELECT id, order_id
        FROM dispatch_outbox
@@ -37,18 +40,29 @@ export async function publishOutboxBatch(
        FOR UPDATE SKIP LOCKED`,
       [limit]
     );
+    return result.rows;
+  });
 
-    for (const row of result.rows) {
-      await dispatchQueue.add(
-        'dispatch',
-        { order_id: row.order_id },
-        {
-          jobId: dispatchJobId(row.id),
-          removeOnComplete: true,
-          removeOnFail: 100,
-        }
-      );
+  if (rows.length === 0) {
+    return 0;
+  }
 
+  // Phase 2: enqueue to BullMQ strictly outside any SQL transaction
+  for (const row of rows) {
+    await dispatchQueue.add(
+      'dispatch',
+      { order_id: row.order_id },
+      {
+        jobId: dispatchJobId(row.id),
+        removeOnComplete: true,
+        removeOnFail: 100,
+      }
+    );
+  }
+
+  // Phase 3: short commit marking rows published
+  await withTx(async (client) => {
+    for (const row of rows) {
       await client.query(
         `UPDATE dispatch_outbox
          SET published_at = now()
@@ -56,9 +70,9 @@ export async function publishOutboxBatch(
         [row.id]
       );
     }
-
-    return result.rows.length;
   });
+
+  return rows.length;
 }
 
 /**

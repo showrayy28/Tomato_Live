@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
+import { config } from '../../config.js';
 import { pool } from '../../db/pool.js';
 import { AppError } from '../../errors.js';
 import {
@@ -80,6 +81,19 @@ function toPublicUser(row: PublicUserRow): PublicUser {
  */
 authRouter.post('/register', async (req: Request, res: Response): Promise<void> => {
   const input = RegisterSchema.parse(req.body);
+
+  if (
+    input.role === 'admin' &&
+    config.NODE_ENV === 'production' &&
+    !config.ALLOW_ADMIN_SELF_REGISTER
+  ) {
+    throw new AppError(
+      403,
+      'FORBIDDEN',
+      'Admin self-registration is disabled in production'
+    );
+  }
+
   const passwordHash = await hashPassword(input.password);
 
   let row: PublicUserRow;

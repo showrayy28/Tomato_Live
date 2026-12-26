@@ -1,18 +1,23 @@
 import { z } from 'zod';
 import { AppError } from '../../errors.js';
 import { redis } from '../../redis/client.js';
+import {
+  HEARTBEAT_TTL_SECONDS,
+  LOCATION_TTL_SECONDS,
+  RIDERS_GEO_KEY,
+  riderHeartbeatKey,
+  riderLocationKey,
+} from '../../redis/keys.js';
 
-export const RIDERS_GEO_KEY = 'city:1:riders:geo';
-export const HEARTBEAT_TTL_SECONDS = 60;
-export const LOCATION_TTL_SECONDS = 90;
+export {
+  HEARTBEAT_TTL_SECONDS,
+  LOCATION_TTL_SECONDS,
+  RIDERS_GEO_KEY,
+  riderHeartbeatKey,
+  riderLocationKey,
+};
 
-export function riderHeartbeatKey(riderId: string): string {
-  return `rider:${riderId}:heartbeat`;
-}
-
-export function riderLocationKey(riderId: string): string {
-  return `rider:${riderId}:location`;
-}
+export const MAX_TIMESTAMP_DRIFT_MS = 24 * 60 * 60 * 1000; // ±24 hours
 
 export interface RiderLocationPoint {
   lat: number;
@@ -33,6 +38,10 @@ const TimestampSchema = z
   .finite('timestamp must be a finite number')
   .int('timestamp must be an integer')
   .positive('timestamp must be positive')
+  .refine(
+    (ts) => Math.abs(Date.now() - ts) <= MAX_TIMESTAMP_DRIFT_MS,
+    'timestamp must be within 24 hours of server time'
+  )
   .optional();
 
 const LatLngPingSchema = z.object({

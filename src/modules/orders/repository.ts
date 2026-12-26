@@ -38,6 +38,22 @@ export interface CreateOrderRecordInput {
   delivery_lng: number;
 }
 
+export interface LockedOfferRow {
+  id: string;
+  rider_id: string;
+}
+
+export interface LockedAssignmentRow {
+  id: string;
+  rider_id: string;
+}
+
+export interface LockedRiderCapacityRow {
+  id: string;
+  active_orders: number;
+  reserved_offers: number;
+}
+
 export class OrderRepository {
   async findById(orderId: string, client?: PoolClient): Promise<OrderRow | null> {
     const executor = client ?? pool;
@@ -105,6 +121,91 @@ export class OrderRepository {
     );
   }
 
+  /**
+   * Locks all PENDING offers for an order (lock order: orders -> offers -> assignments -> riders).
+   */
+  async lockPendingOffersByOrderId(
+    orderId: string,
+    client: PoolClient
+  ): Promise<LockedOfferRow[]> {
+    const result = await client.query<LockedOfferRow>(
+      `SELECT id, rider_id
+       FROM offers
+       WHERE order_id = $1 AND status = 'PENDING'
+       ORDER BY id ASC
+       FOR UPDATE`,
+      [orderId]
+    );
+    return result.rows;
+  }
+
+  async expireOffersByIds(offerIds: string[], client: PoolClient): Promise<void> {
+    if (offerIds.length === 0) {
+      return;
+    }
+    await client.query(
+      `UPDATE offers
+       SET status = 'EXPIRED'
+       WHERE id = ANY($1::uuid[])`,
+      [offerIds]
+    );
+  }
+
+  /**
+   * Locks an ACTIVE assignment for an order (lock order: orders -> offers -> assignments -> riders).
+   */
+  async lockActiveAssignmentByOrderId(
+    orderId: string,
+    client: PoolClient
+  ): Promise<LockedAssignmentRow | null> {
+    const result = await client.query<LockedAssignmentRow>(
+      `SELECT id, rider_id
+       FROM assignments
+       WHERE order_id = $1 AND status = 'ACTIVE'
+       FOR UPDATE`,
+      [orderId]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async completeAssignmentById(assignmentId: string, client: PoolClient): Promise<void> {
+    await client.query(
+      `UPDATE assignments
+       SET status = 'COMPLETED', updated_at = now()
+       WHERE id = $1`,
+      [assignmentId]
+    );
+  }
+
+  async lockRiderById(
+    riderId: string,
+    client: PoolClient
+  ): Promise<LockedRiderCapacityRow | null> {
+    const result = await client.query<LockedRiderCapacityRow>(
+      `SELECT id, active_orders, reserved_offers
+       FROM riders
+       WHERE id = $1
+       FOR UPDATE`,
+      [riderId]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async releaseRiderCapacity(
+    riderId: string,
+    reservedDelta: number,
+    activeDelta: number,
+    client: PoolClient
+  ): Promise<void> {
+    await client.query(
+      `UPDATE riders
+       SET reserved_offers = GREATEST(reserved_offers - $2, 0),
+           active_orders = GREATEST(active_orders - $3, 0)
+       WHERE id = $1`,
+      [riderId, reservedDelta, activeDelta]
+    );
+  }
+
   async findRestaurantLocation(
     restaurantId: string,
     client: PoolClient
@@ -136,7 +237,13 @@ export class OrderRepository {
     const result = await client.query<{ key: string }>(
       `INSERT INTO idempotency_keys (scope, key, request_sha256, expires_at)
        VALUES ($1, $2, $3, now() + interval '24 hours')
-       ON CONFLICT (scope, key) DO NOTHING
+       ON CONFLICT (scope, key) DO UPDATE
+         SET request_sha256 = EXCLUDED.request_sha256,
+             response_status = NULL,
+             response_body = NULL,
+             expires_at = EXCLUDED.expires_at,
+             created_at = now()
+         WHERE idempotency_keys.expires_at <= now()
        RETURNING key`,
       [scope, key, requestSha256]
     );
@@ -151,7 +258,7 @@ export class OrderRepository {
     const result = await client.query<IdempotencyKeyRow>(
       `SELECT request_sha256, response_status, response_body
        FROM idempotency_keys
-       WHERE scope = $1 AND key = $2`,
+       WHERE scope = $1 AND key = $2 AND expires_at > now()`,
       [scope, key]
     );
     return result.rows[0] ?? null;

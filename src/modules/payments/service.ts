@@ -147,7 +147,17 @@ export async function processPaymentWebhook(
       throw new AppError(422, 'PAYMENT_NOT_FOUND', 'Payment record not found for order');
     }
 
-    // 4. Verify exact integer paise amount match
+    // 4. Prevent late FAILED or duplicate SUCCEEDED webhooks with a new event_id
+    //    from overwriting an already-SUCCEEDED terminal payment state.
+    if (payment.status === 'SUCCEEDED' || order.payment_status === 'SUCCEEDED') {
+      throw new AppError(
+        409,
+        'ALREADY_PAID',
+        'Order payment has already succeeded and cannot be overwritten'
+      );
+    }
+
+    // 5. Verify exact integer paise amount match
     if (payment.amount_paise !== amountPaise) {
       throw new AppError(
         422,
@@ -156,7 +166,7 @@ export async function processPaymentWebhook(
       );
     }
 
-    // 5. Update payment, order, event link, and audit trail atomically
+    // 6. Update payment, order, event link, and audit trail atomically
     await client.query(
       `UPDATE payments
        SET status = $2, updated_at = now()

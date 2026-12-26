@@ -2,17 +2,21 @@ import { Request, Response, NextFunction } from 'express';
 import pino from 'pino';
 import { randomUUID } from 'crypto';
 
-// Create Pino logger instance
+// Create Pino logger instance (pretty-print only outside production; pure JSON in prod)
 export const logger = pino({
   level: process.env.LOG_LEVEL || 'info',
-  transport: {
-    target: 'pino-pretty',
-    options: {
-      colorize: true,
-      ignore: 'pid,hostname',
-      translateTime: 'SYS:standard'
-    }
-  },
+  ...(process.env.NODE_ENV !== 'production'
+    ? {
+        transport: {
+          target: 'pino-pretty',
+          options: {
+            colorize: true,
+            ignore: 'pid,hostname',
+            translateTime: 'SYS:standard'
+          }
+        }
+      }
+    : {}),
   redact: {
     paths: [
       'req.headers.authorization',
@@ -56,11 +60,12 @@ export function requestLoggerMiddleware(
   // Attach child logger with request ID
   req.log = logger.child({ request_id: req.id });
 
+  const queryKeys = Object.keys(req.query);
   req.log.info(
     {
       method: req.method,
       path: req.path,
-      query: req.query,
+      ...(queryKeys.length > 0 ? { query_keys: queryKeys } : {}),
       ip: req.ip
     },
     'Request started'

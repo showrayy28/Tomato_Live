@@ -304,6 +304,55 @@ export class OrderService {
 
       await this.repo.updateStatus(orderId, input.status, client);
 
+      // On cancellation, release any PENDING offers and ACTIVE assignment + rider capacity
+      // in strict deadlock-free lock order: orders -> offers -> assignments -> riders.
+      if (input.status === 'CANCELLED') {
+        const reservedToRelease = new Map<string, number>();
+        const activeToRelease = new Map<string, number>();
+
+        const pendingOffers = await this.repo.lockPendingOffersByOrderId(orderId, client);
+        if (pendingOffers.length > 0) {
+          await this.repo.expireOffersByIds(
+            pendingOffers.map((offer) => offer.id),
+            client
+          );
+          for (const offer of pendingOffers) {
+            reservedToRelease.set(
+              offer.rider_id,
+              (reservedToRelease.get(offer.rider_id) ?? 0) + 1
+            );
+          }
+        }
+
+        const activeAssignment = await this.repo.lockActiveAssignmentByOrderId(
+          orderId,
+          client
+        );
+        if (activeAssignment) {
+          await this.repo.completeAssignmentById(activeAssignment.id, client);
+          activeToRelease.set(
+            activeAssignment.rider_id,
+            (activeToRelease.get(activeAssignment.rider_id) ?? 0) + 1
+          );
+        }
+
+        const affectedRiderIds = Array.from(
+          new Set([...reservedToRelease.keys(), ...activeToRelease.keys()])
+        ).sort();
+
+        for (const riderId of affectedRiderIds) {
+          const rider = await this.repo.lockRiderById(riderId, client);
+          if (rider) {
+            await this.repo.releaseRiderCapacity(
+              riderId,
+              reservedToRelease.get(riderId) ?? 0,
+              activeToRelease.get(riderId) ?? 0,
+              client
+            );
+          }
+        }
+      }
+
       let eventReason: string | null = input.reason ?? null;
       if (input.status === 'CANCELLED' && paymentStatus === 'SUCCEEDED') {
         eventReason = eventReason ? `${eventReason} (refund due)` : 'Refund due';

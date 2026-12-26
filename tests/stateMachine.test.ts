@@ -5,6 +5,9 @@ import { randomUUID } from 'crypto';
 const {
   mockOrders,
   mockPayments,
+  mockOffers,
+  mockAssignments,
+  mockRiders,
   mockOrderEvents,
   mockOutbox,
   mockPoolQuery,
@@ -37,6 +40,26 @@ const {
     status: string;
   }
 
+  interface MockOffer {
+    id: string;
+    order_id: string;
+    rider_id: string;
+    status: string;
+  }
+
+  interface MockAssignment {
+    id: string;
+    order_id: string;
+    rider_id: string;
+    status: string;
+  }
+
+  interface MockRider {
+    id: string;
+    active_orders: number;
+    reserved_offers: number;
+  }
+
   interface MockEvent {
     order_id: string;
     status: string;
@@ -50,6 +73,9 @@ const {
 
   const orders = new Map<string, MockOrder>();
   const payments = new Map<string, MockPayment>();
+  const offers: MockOffer[] = [];
+  const assignments: MockAssignment[] = [];
+  const riders = new Map<string, MockRider>();
   const events: MockEvent[] = [];
   const outbox: MockOutbox[] = [];
   const locks: string[] = [];
@@ -101,6 +127,75 @@ const {
       return { rows: [], rowCount: 1 };
     }
 
+    if (normalized.includes("FROM offers WHERE order_id = $1 AND status = 'PENDING'")) {
+      const orderId = String(params[0]);
+      if (normalized.includes('FOR UPDATE')) {
+        locks.push(`offers:${orderId}`);
+      }
+      const matched = offers
+        .filter((o) => o.order_id === orderId && o.status === 'PENDING')
+        .sort((a, b) => a.id.localeCompare(b.id));
+      return {
+        rows: matched.map((o) => ({ id: o.id, rider_id: o.rider_id })),
+        rowCount: matched.length,
+      };
+    }
+
+    if (normalized.startsWith("UPDATE offers SET status = 'EXPIRED'")) {
+      const ids = params[0] as string[];
+      let updated = 0;
+      for (const offer of offers) {
+        if (ids.includes(offer.id)) {
+          offer.status = 'EXPIRED';
+          updated += 1;
+        }
+      }
+      return { rows: [], rowCount: updated };
+    }
+
+    if (normalized.includes("FROM assignments WHERE order_id = $1 AND status = 'ACTIVE'")) {
+      const orderId = String(params[0]);
+      if (normalized.includes('FOR UPDATE')) {
+        locks.push(`assignments:${orderId}`);
+      }
+      const found = assignments.find((a) => a.order_id === orderId && a.status === 'ACTIVE');
+      return found
+        ? { rows: [{ id: found.id, rider_id: found.rider_id }], rowCount: 1 }
+        : { rows: [], rowCount: 0 };
+    }
+
+    if (normalized.startsWith("UPDATE assignments SET status = 'COMPLETED'")) {
+      const id = String(params[0]);
+      const found = assignments.find((a) => a.id === id);
+      if (found) {
+        found.status = 'COMPLETED';
+      }
+      return { rows: [], rowCount: found ? 1 : 0 };
+    }
+
+    if (normalized.includes('FROM riders WHERE id = $1')) {
+      const riderId = String(params[0]);
+      if (normalized.includes('FOR UPDATE')) {
+        locks.push(`riders:${riderId}`);
+      }
+      const rider = riders.get(riderId);
+      return rider
+        ? { rows: [{ ...rider }], rowCount: 1 }
+        : { rows: [], rowCount: 0 };
+    }
+
+    if (normalized.startsWith('UPDATE riders SET reserved_offers = GREATEST')) {
+      const riderId = String(params[0]);
+      const reservedDelta = Number(params[1]);
+      const activeDelta = Number(params[2]);
+      const rider = riders.get(riderId);
+      if (rider) {
+        rider.reserved_offers = Math.max(rider.reserved_offers - reservedDelta, 0);
+        rider.active_orders = Math.max(rider.active_orders - activeDelta, 0);
+      }
+      return { rows: [], rowCount: rider ? 1 : 0 };
+    }
+
     throw new Error(`Unexpected SQL query in stateMachine.test.ts: ${normalized}`);
   };
 
@@ -114,6 +209,9 @@ const {
   return {
     mockOrders: orders,
     mockPayments: payments,
+    mockOffers: offers,
+    mockAssignments: assignments,
+    mockRiders: riders,
     mockOrderEvents: events,
     mockOutbox: outbox,
     mockPoolQuery: poolQuery,
@@ -178,6 +276,9 @@ describe('C08: Order Retrieval & State Machine', () => {
   beforeEach(() => {
     mockOrders.clear();
     mockPayments.clear();
+    mockOffers.length = 0;
+    mockAssignments.length = 0;
+    mockRiders.clear();
     mockOrderEvents.length = 0;
     mockOutbox.length = 0;
     lockObserved.length = 0;
@@ -334,6 +435,50 @@ describe('C08: Order Retrieval & State Machine', () => {
 
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe('ORDER_NOT_FOUND');
+    });
+
+    it('releases PENDING offers, ACTIVE assignments, and rider capacity on cancellation in strict lock order', async () => {
+      const orderId = seedOrder({
+        status: 'READY',
+        paymentStatus: 'SUCCEEDED',
+        assignedRiderId: riderId,
+      });
+      const pendingRiderId = randomUUID();
+      mockRiders.set(pendingRiderId, { id: pendingRiderId, active_orders: 0, reserved_offers: 1 });
+      mockRiders.set(riderId, { id: riderId, active_orders: 1, reserved_offers: 0 });
+      mockOffers.push({
+        id: randomUUID(),
+        order_id: orderId,
+        rider_id: pendingRiderId,
+        status: 'PENDING',
+      });
+      mockAssignments.push({
+        id: randomUUID(),
+        order_id: orderId,
+        rider_id: riderId,
+        status: 'ACTIVE',
+      });
+
+      const res = await request(app)
+        .post(`/api/orders/${orderId}/status`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ status: 'CANCELLED', reason: 'Customer unreachable' });
+
+      expect(res.status).toBe(200);
+      expect(mockOffers[0].status).toBe('EXPIRED');
+      expect(mockAssignments[0].status).toBe('COMPLETED');
+      expect(mockRiders.get(pendingRiderId)?.reserved_offers).toBe(0);
+      expect(mockRiders.get(riderId)?.active_orders).toBe(0);
+
+      // Strict deadlock-free lock ordering: orders -> offers -> assignments -> riders (sorted)
+      const sortedRiderLocks = [pendingRiderId, riderId].sort().map((id) => `riders:${id}`);
+      expect(lockObserved).toEqual([
+        `orders:${orderId}`,
+        `offers:${orderId}`,
+        `assignments:${orderId}`,
+        ...sortedRiderLocks,
+      ]);
+      expect(mockOrderEvents[0].reason).toBe('Customer unreachable (refund due)');
     });
 
     it('documents GET /api/orders/{id} and POST /api/orders/{id}/status in OpenAPI spec', () => {
