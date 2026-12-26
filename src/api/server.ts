@@ -3,30 +3,44 @@ import { config } from '../config.js';
 import { pool } from '../db/pool.js';
 import { redis } from '../redis/client.js';
 import type { OutboxPublisherHandle } from '../worker/outbox.js';
-import type { DispatchJobData } from '../worker/queues.js';
+import type { DispatchJobData, TimeoutJobData } from '../worker/queues.js';
+import type { ReconcilerHandle } from '../worker/reconciler.js';
 import { createApp } from './app.js';
 import { logger } from './middleware/logging.js';
 
 interface EmbeddedWorkerHandles {
   outboxPublisher: OutboxPublisherHandle;
+  reconciler: ReconcilerHandle;
   dispatchWorker: Worker<DispatchJobData>;
+  timeoutWorker: Worker<TimeoutJobData>;
   closeQueues: () => Promise<void>;
 }
 
 async function startEmbeddedWorker(): Promise<EmbeddedWorkerHandles> {
-  const [{ startOutboxPublisher }, { startDispatchWorker }, queues] =
-    await Promise.all([
-      import('../worker/outbox.js'),
-      import('../worker/dispatch.js'),
-      import('../worker/queues.js'),
-    ]);
+  const [
+    { startOutboxPublisher },
+    { startDispatchWorker },
+    { startTimeoutWorker },
+    { startReconciler },
+    queues,
+  ] = await Promise.all([
+    import('../worker/outbox.js'),
+    import('../worker/dispatch.js'),
+    import('../worker/timeout.js'),
+    import('../worker/reconciler.js'),
+    import('../worker/queues.js'),
+  ]);
 
   const outboxPublisher = startOutboxPublisher();
   const dispatchWorker = startDispatchWorker();
+  const timeoutWorker = startTimeoutWorker();
+  const reconciler = startReconciler();
 
   return {
     outboxPublisher,
+    reconciler,
     dispatchWorker,
+    timeoutWorker,
     closeQueues: async () => {
       await Promise.allSettled([
         queues.dispatchQueue.close(),
@@ -69,7 +83,11 @@ async function main(): Promise<void> {
 
     if (embeddedWorker) {
       embeddedWorker.outboxPublisher.stop();
-      await embeddedWorker.dispatchWorker.close();
+      embeddedWorker.reconciler.stop();
+      await Promise.allSettled([
+        embeddedWorker.dispatchWorker.close(),
+        embeddedWorker.timeoutWorker.close(),
+      ]);
       await embeddedWorker.closeQueues();
     }
 

@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 2.9  
-**Last Updated:** 26 December 2026 (C12 + Audit Fix Pass Complete)  
+**Version:** 3.0  
+**Last Updated:** 26 December 2026 (C13 Complete)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -409,7 +409,7 @@ Why snapshot-first?
 
 ### 4.4 Security (Basic)
 
-**Implemented (as of C12 + Audit Fix Pass):**
+**Implemented (as of C13):**
 - JWT authentication (`HS256`, 2h expiry, `{ sub, role }`) via `src/utils/jwt.ts`
 - Role-based access control (`customer`, `restaurant`, `rider`, `admin`) via `authenticate` / `requireAuth` and `requireRole` in `src/api/middleware/auth.ts`
 - Password hashing with `bcryptjs` (cost factor 10, 72-byte max) and canonical sorted-key SHA-256 `hashRequest` via `src/utils/crypto.ts`; `password_hash` never returned or logged
@@ -421,11 +421,12 @@ Why snapshot-first?
 - Outbox publisher & BullMQ queues (`src/worker/{queues,outbox,dispatch,index}.ts`): colon-free `dispatch-<id>`/`timeout-<id>` job IDs, 500ms `FOR UPDATE SKIP LOCKED` poller with overlap guard and rollback safety, graceful `SIGTERM`/`SIGINT` shutdown
 - Atomic offer reservation (`src/modules/dispatch/service.ts` + `src/worker/dispatch.ts`): Redis `GEOSEARCH` (5 km, lng-first) + 60s heartbeat + 24h offered marker reset outside SQL tx; `orders -> riders` `FOR UPDATE` locking with `clock_timestamp() + interval '30 seconds'`, `23505`/`23514` guards, delayed `timeout-{offerId}` job scheduling after commit
 - Audit Fix Pass (`fix/audit-c06-c12`): cross-platform migration runner entry check (`isDirectExecution`), shared `/ready` pool+redis, valid `render.yaml` (`tomato-redis` under `services:`), terminal `SUCCEEDED` payment guard (`409 ALREADY_PAID`), centralized `src/redis/keys.ts` (`rider:{id}:heartbeat` retained), 24h idempotency TTL expiry, `CANCELLED` offer/assignment/capacity release (`orders -> offers -> assignments -> riders`), uniform JSON 404 catch-all, prod-safe Pino JSON logging (no `req.query` values), `RUN_EMBEDDED_WORKER` + graceful API shutdown, ±24h location timestamp bounds, lock-free outbox enqueue, and `ALLOW_ADMIN_SELF_REGISTER` prod guard on `POST /api/auth/register`
+- Offer lifecycle, timeout worker & reconciler (`src/modules/offers/service.ts`, `src/worker/timeout.ts`, `src/worker/reconciler.ts`, `src/api/routes/riders.ts`): verbatim `GET /api/riders/:id/offers` (`{ offers: [{ offer_id, order_id }] }`), `accept`/`decline` with strict lock order `orders -> offers -> riders` and wall-clock `clock_timestamp()` check, `reserved_offers -> active_orders` atomic slot move, `23505`/`23514` guards, BullMQ `timeout` consumer, and 5s reconciler expiring overdue offers via `expireOffer()` (no capacity leak) + recovering stuck `READY` orders without duplicate outbox spam
 - Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
 - Secrets validated at startup from environment variables (`src/config.ts`)
 
-**Planned (C13–C18):**
-- Offer accept/decline/timeout lifecycle, reconciler & capacity release (C13–C14)
+**Planned (C14–C18):**
+- Delivery completion & capacity release (`PICKED_UP -> DELIVERED`, C14)
 - Rate limiting (optional bonus C18)
 
 **NOT implemented (out of scope):**
