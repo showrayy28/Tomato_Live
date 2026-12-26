@@ -578,7 +578,7 @@ docs/CONTEXT.md
 
 #### C08: Order State Machine and Retrieval ✅
 - **Branch:** `feat/state-machine`
-- **Commit:** Pending merge to `main`
+- **Commit:** `78dd423` → merged to `main` as `3883dc5`
 - **Time:** 1.25 hours
 - **Completed:** 26 Dec 2026, 20:59 IST
 
@@ -621,31 +621,80 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/3883dc5
+
+---
+
+#### C09: Signed Payment Webhook Verification ✅
+- **Branch:** `feat/webhook-verification`
+- **Commit:** Pending merge to `main`
+- **Time:** 1 hour
+- **Completed:** 26 Dec 2026, 21:02 IST
+
+**What was built:**
+- Created `src/modules/payments/webhook.ts`
+  - `parseSignatureHeader` strictly parses `X-Signature: t=<unix_seconds>,v1=<64-hex>`
+  - `computeWebhookSignature` computes HMAC-SHA256 over raw UTF-8 bytes formatted as `<t>.<rawBody>` using `config.WEBHOOK_SECRET`
+  - `verifyWebhookSignature` enforces 300-second replay window (`|now - t| <= 300`) and compares digest buffers with `crypto.timingSafeEqual` (safe length check, never throws `RangeError`)
+- Created `src/modules/payments/service.ts`
+  - `processPaymentWebhook(rawBody, signatureHeader)` verifies signature BEFORE parsing JSON
+  - Zod v4 validation supporting `amount_paise` (integer) or tolerant `amount` (rupees), `status: 'SUCCEEDED' | 'FAILED'`
+  - Single `withTx` transaction: atomic `payment_events(event_id)` dedup (`409 DUPLICATE_EVENT`), lock order **`orders` → `payments`** (`SELECT ... FOR UPDATE`), rejects missing/cancelled orders & amount mismatches with `422` (full rollback leaving zero DB trace), updates `payments.status`, `orders.payment_status`, links `payment_events.payment_id`, and writes `order_events`
+- Created `src/api/routes/payments.ts`
+  - Verbatim `POST /api/payments/webhook` using `express.raw({ type: '*/*', limit: '1mb' })`
+- Updated `src/api/app.ts` and `src/api/routes/docs.ts`
+  - Mounted `/api/payments` **strictly before** `express.json()` so raw UTF-8 bytes are untouched for HMAC verification
+  - Documented `POST /api/payments/webhook`, `X-Signature` header, `PaymentWebhookRequest`, `PaymentWebhookResponse`, and `400/401/409/422` envelopes in Swagger `/docs`
+- Created `tests/webhook.test.ts`
+  - 7 Vitest + Supertest tests with rollback-capable `withTx` mock (per DEV-001) covering raw whitespace byte preservation, lock ordering (`orders → payments`), missing/forged/tampered/stale/future signatures (`401`), short hex safety, replay dedup (`409`), amount mismatch rollback (`422`), cancelled order rollback (`422`), `FAILED` webhook handling, and OpenAPI spec
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 6/6 test files passed, **62/62 tests passed** (`schema.test.ts` 8/8, `auth.test.ts` 18/18, `eval.test.ts` 8/8, `orders.test.ts` 11/11, `stateMachine.test.ts` 10/10, `webhook.test.ts` 7/7)
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres webhook integration test pending database availability (DEV-001)
+
+**Files Created:**
+```
+src/modules/payments/webhook.ts
+src/modules/payments/service.ts
+src/api/routes/payments.ts
+tests/webhook.test.ts
+```
+
+**Files Modified:**
+```
+src/api/app.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C08 - Order State Machine and Retrieval  
-**Current Progress:** 8/23 commits (34.8%)  
-**Time Spent:** ~8.25 hours  
-**Time Remaining:** ~17.75 hours
+**Last Completed:** C09 - Signed Payment Webhook Verification  
+**Current Progress:** 9/23 commits (39.1%) — **Phase 2 COMPLETE ✅**  
+**Time Spent:** ~9.25 hours  
+**Time Remaining:** ~16.75 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C09 - Signed Payment Webhook Verification (1 hour)
+**Next Up:** C10 - Rider Location Pings with Heartbeat (Phase 3, 0.75 hours)
 
 ---
 
-## 📋 Next Steps (C09)
+## 📋 Next Steps (C10)
 
-**Branch:** `feat/webhook-verification`  
-**Estimated Time:** 1 hour
+**Branch:** `feat/location-pings`  
+**Estimated Time:** 0.75 hours
 
 **To Build:**
-1. Create `src/modules/payments/webhook.ts` — parse `X-Signature: t=<ts>,v1=<hex>`, enforce `|now - t| <= 300s`, compute HMAC-SHA256 on raw UTF-8 bytes (`{t}.{raw}`), verify with `crypto.timingSafeEqual`
-2. Create `src/modules/payments/service.ts` — atomic `withTx`: dedup `payment_events.event_id` (`409` on replay), lock payment/order `FOR UPDATE`, validate non-cancelled & amount match (`422`), mark `SUCCEEDED`, insert `order_events`
-3. Create `src/api/routes/payments.ts` (`POST /api/payments/webhook` with `express.raw` mounted **before** `express.json()` in `src/api/app.ts`)
-4. Update OpenAPI `/docs` and add `tests/webhook.test.ts`
+1. Create `src/modules/riders/location.ts` — Redis `multi()` pipeline: `GEOADD city:1:riders:geo lng lat riderId` (lng first), `SET rider:<id>:heartbeat <ts> EX 60`, `HSET rider:<id>:location` + `EXPIRE 90` (ZERO Postgres writes on 5s pings!)
+2. Create `src/api/routes/riders.ts` — `POST /api/riders/:id/location` (`authenticate`, `requireRole('rider')`, ownership check `req.params.id === req.user.sub`, returns `202`)
+3. Mount `/api/riders` in `src/api/app.ts` and update OpenAPI `/docs`
+4. Add `tests/location.test.ts`
 
 ---
 
@@ -674,10 +723,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 8 | 🟢 On Track |
-| Time | 26h | 8.25h | 🟢 Ahead |
-| Phase | 2 of 5 | 2 (80%) | 🟢 Good |
-| Tests Passing | All | 55/55 | 🟢 Green |
+| Commits | 23 | 9 | 🟢 On Track |
+| Time | 26h | 9.25h | 🟢 Ahead |
+| Phase | 2 of 5 | 2 (100%) ✅ | 🟢 Phase Done |
+| Tests Passing | All | 62/62 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1083,8 +1132,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 20:59 IST  
-**Next Build Session:** C09 - Signed Payment Webhook Verification
+**Last Updated:** 26 Dec 2026, 21:02 IST  
+**Next Build Session:** C10 - Rider Location Pings with Heartbeat (Phase 3)
 
 ---
 

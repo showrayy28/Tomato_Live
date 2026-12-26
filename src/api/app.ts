@@ -6,6 +6,7 @@ import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
 import { authRouter } from './routes/auth.js';
 import { evalRouter } from './routes/eval.js';
 import { ordersRouter } from './routes/orders.js';
+import { paymentsRouter } from './routes/payments.js';
 
 export function createApp() {
   const app = express();
@@ -18,6 +19,9 @@ export function createApp() {
 
   // Request logging middleware
   app.use(requestLoggerMiddleware);
+
+  // Raw-body payment webhook MUST be mounted BEFORE express.json() for exact HMAC verification
+  app.use('/api/payments', paymentsRouter);
 
   // Body parser middleware
   app.use(express.json());
