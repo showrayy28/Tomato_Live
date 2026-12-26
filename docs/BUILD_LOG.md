@@ -627,7 +627,7 @@ docs/CONTEXT.md
 
 #### C09: Signed Payment Webhook Verification ✅
 - **Branch:** `feat/webhook-verification`
-- **Commit:** Pending merge to `main`
+- **Commit:** `ea17440` → merged to `main` as `e173f45`
 - **Time:** 1 hour
 - **Completed:** 26 Dec 2026, 21:02 IST
 
@@ -670,31 +670,77 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/e173f45
+
+---
+
+### Phase 3: Location and Dispatch
+
+#### C10: Rider Location Pings with Heartbeat ✅
+- **Branch:** `feat/location-pings`
+- **Commit:** Pending merge to `main`
+- **Time:** 0.75 hours
+- **Completed:** 26 Dec 2026, 21:04 IST
+
+**What was built:**
+- Created `src/modules/riders/location.ts`
+  - Shared constants & key builders: `RIDERS_GEO_KEY = 'city:1:riders:geo'`, `HEARTBEAT_TTL_SECONDS = 60`, `LOCATION_TTL_SECONDS = 90`, `riderHeartbeatKey(id)`, `riderLocationKey(id)`
+  - Zod v4 `LocationPingSchema` accepting `{ lat, lng, timestamp? }` or tolerant `{ latitude, longitude, timestamp? }`, validating `-90..90` / `-180..180` and positive integer timestamp
+  - `updateRiderLocation(riderId, rawBody)` executing one atomic Redis `multi()` pipeline: `GEOADD city:1:riders:geo lng lat riderId` (longitude first), `SET rider:<id>:heartbeat <ts> EX 60`, `HSET rider:<id>:location`, `EXPIRE ... 90` — **zero PostgreSQL writes**
+  - Reusable helpers for C12/C16/C17: `isRiderOnline(riderId)` and `getRiderLocation(riderId)`
+- Created `src/api/routes/riders.ts`
+  - Mounted `POST /api/riders/:id/location` (`authenticate`, `requireRole('rider')`), validating UUID `:id`, enforcing self-ownership (`403 FORBIDDEN` if `:id !== req.user.sub`), returning `202 { accepted: true, rider_id, timestamp }`
+- Updated `src/api/app.ts` and `src/api/routes/docs.ts`
+  - Wired `/api/riders` router and documented `POST /api/riders/{id}/location`, `LocationPingRequest`, and `202/400/401/403` envelopes in Swagger `/docs`
+- Created `tests/location.test.ts`
+  - 7 Vitest + Supertest tests (mocked Redis per DEV-001; `pool.query` throws if ever called) covering auth `401`, wrong role `403`, cross-rider spoofing `403`, invalid UUID/coords `400`, exact Redis pipeline args (`GEOADD` lng-first, `EX 60`, `EX 90`) with zero SQL writes, `{ latitude, longitude }` alias + default timestamp, independent heartbeat vs location expiry, and OpenAPI spec
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 7/7 test files passed, **69/69 tests passed** (`schema.test.ts` 8/8, `auth.test.ts` 18/18, `eval.test.ts` 8/8, `orders.test.ts` 11/11, `stateMachine.test.ts` 10/10, `webhook.test.ts` 7/7, `location.test.ts` 7/7)
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Redis TTL expiration test pending Redis availability (DEV-001)
+
+**Files Created:**
+```
+src/modules/riders/location.ts
+src/api/routes/riders.ts
+tests/location.test.ts
+```
+
+**Files Modified:**
+```
+src/api/app.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C09 - Signed Payment Webhook Verification  
-**Current Progress:** 9/23 commits (39.1%) — **Phase 2 COMPLETE ✅**  
-**Time Spent:** ~9.25 hours  
-**Time Remaining:** ~16.75 hours
+**Last Completed:** C10 - Rider Location Pings with Heartbeat  
+**Current Progress:** 10/23 commits (43.5%)  
+**Time Spent:** ~10 hours  
+**Time Remaining:** ~16 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C10 - Rider Location Pings with Heartbeat (Phase 3, 0.75 hours)
+**Next Up:** C11 - Outbox Publisher to BullMQ (1 hour)
 
 ---
 
-## 📋 Next Steps (C10)
+## 📋 Next Steps (C11)
 
-**Branch:** `feat/location-pings`  
-**Estimated Time:** 0.75 hours
+**Branch:** `feat/outbox-publisher`  
+**Estimated Time:** 1 hour
 
 **To Build:**
-1. Create `src/modules/riders/location.ts` — Redis `multi()` pipeline: `GEOADD city:1:riders:geo lng lat riderId` (lng first), `SET rider:<id>:heartbeat <ts> EX 60`, `HSET rider:<id>:location` + `EXPIRE 90` (ZERO Postgres writes on 5s pings!)
-2. Create `src/api/routes/riders.ts` — `POST /api/riders/:id/location` (`authenticate`, `requireRole('rider')`, ownership check `req.params.id === req.user.sub`, returns `202`)
-3. Mount `/api/riders` in `src/api/app.ts` and update OpenAPI `/docs`
-4. Add `tests/location.test.ts`
+1. Create `src/worker/queues.ts` — shared BullMQ `dispatchQueue` and `timeoutQueue` backed by Redis (`maxRetriesPerRequest: null`)
+2. Create `src/worker/outbox.ts` — 500ms poller reading `dispatch_outbox WHERE published_at IS NULL LIMIT 50 FOR UPDATE SKIP LOCKED` inside `withTx`, enqueueing `dispatch-{outbox.id}` job IDs, and marking `published_at = now()`
+3. Create `src/worker/dispatch.ts` stub worker processor (full atomic offer reservation arrives in C12)
+4. Wire into `src/worker/index.ts` and add `tests/outbox.test.ts`
 
 ---
 
@@ -723,10 +769,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 9 | 🟢 On Track |
-| Time | 26h | 9.25h | 🟢 Ahead |
-| Phase | 2 of 5 | 2 (100%) ✅ | 🟢 Phase Done |
-| Tests Passing | All | 62/62 | 🟢 Green |
+| Commits | 23 | 10 | 🟢 On Track |
+| Time | 26h | 10h | 🟢 Ahead |
+| Phase | 3 of 5 | 3 (20%) | 🟢 Good |
+| Tests Passing | All | 69/69 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1132,8 +1178,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:02 IST  
-**Next Build Session:** C10 - Rider Location Pings with Heartbeat (Phase 3)
+**Last Updated:** 26 Dec 2026, 21:04 IST  
+**Next Build Session:** C11 - Outbox Publisher to BullMQ (Phase 3)
 
 ---
 
