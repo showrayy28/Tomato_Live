@@ -842,7 +842,7 @@ docs/CONTEXT.md
 
 #### C13: Offer Accept, Decline, Timeout & Reconciler ✅
 - **Branch:** `feat/offer-lifecycle`
-- **Commit:** Pending merge to `main`
+- **Commit:** `42a2635` → merged to `main` as `16c3785`
 - **Time:** 1.5 hours
 - **Completed:** 26 Dec 2026, 21:23 IST
 
@@ -893,28 +893,67 @@ docs/CONTEXT.md
 
 ---
 
-## 🚧 Current Status
+#### C14: Pickup, Delivery & Capacity Release ✅
+- **Branch:** `feat/delivery`
+- **Commit:** Pending merge to `main`
+- **Time:** 0.5 hours
+- **Completed:** 26 Dec 2026, 21:26 IST
 
-**Last Completed:** C13 - Offer Accept, Decline, Timeout & Reconciler  
-**Current Progress:** 13/23 commits (56.5%)  
-**Time Spent:** ~14 hours  
-**Time Remaining:** ~12 hours
+**What was built:**
+- Updated `src/modules/orders/repository.ts`
+  - Hardened `completeAssignmentById(assignmentId, client)` with `WHERE id = $1 AND status = 'ACTIVE'`, returning `Promise<boolean>` (`(result.rowCount ?? 0) > 0`)
+- Updated `src/modules/orders/service.ts`
+  - Handled `DELIVERED` inside `transitionStatus()` using strict deadlock-free lock order **`orders` → `assignments` → `riders`** (`SELECT ... FOR UPDATE`), releasing `active_orders` (`GREATEST(active_orders - 1, 0)`) strictly when `completeAssignmentById()` returns `true`
+  - Applied the same `completed === true` guard to `CANCELLED` active assignment release for uniform defense-in-depth
+- Updated `src/api/routes/docs.ts`
+  - Clarified `POST /api/orders/{id}/status` OpenAPI description for `DELIVERED` and `CANCELLED` atomic capacity release
+- Created `tests/delivery.test.ts`
+  - 6 Vitest + Supertest tests (serialized rollback-capable `withTx` mock per DEV-001) covering `READY → PICKED_UP → DELIVERED` (`active_orders: 1 → 0`, lock order `orders → assignments → riders`), sequential double-delivery (`409 ILLEGAL_TRANSITION`, zero double-decrement), **2 parallel `DELIVERED` requests → 1x `200`, 1x `409`, 1 decrement**, `completeAssignmentById` defense-in-depth (`true` then `false`), missing `ACTIVE` assignment safety, and non-assigned rider `404` hiding
 
-**Deployment Status:** ⏳ Awaiting manual Render.com setup
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **12/12 test files passed, 101/101 tests passed** (`Duration 11.93s`)
+- ✅ Zero TypeScript `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres double-delivery integration test pending database availability (DEV-001)
 
-**Next Up:** C14 - Pickup, Delivery & Capacity Release (0.5 hours)
+**Files Created:**
+```
+tests/delivery.test.ts
+```
+
+**Files Modified:**
+```
+src/modules/orders/repository.ts
+src/modules/orders/service.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
 
 ---
 
-## 📋 Next Steps (C14)
+## 🚧 Current Status
 
-**Branch:** `feat/delivery`  
-**Estimated Time:** 0.5 hours
+**Last Completed:** C14 - Pickup, Delivery & Capacity Release (**Phase 3 Complete! 🎉**)  
+**Current Progress:** 14/23 commits (60.9%)  
+**Time Spent:** ~14.5 hours  
+**Time Remaining:** ~11.5 hours
+
+**Deployment Status:** ⏳ Awaiting manual Render.com setup
+
+**Next Up:** C15 - Dispatch Simulator (1.25 hours) — Phase 4 starts!
+
+---
+
+## 📋 Next Steps (C15)
+
+**Branch:** `feat/simulator`  
+**Estimated Time:** 1.25 hours
 
 **To Build:**
-1. Update `OrderService.transitionStatus` (`src/modules/orders/service.ts`) so `PICKED_UP → DELIVERED` locks `assignments` (`ACTIVE` `FOR UPDATE`), marks it `COMPLETED`, and decrements `riders.active_orders` strictly once in lock order **`orders` → `assignments` → `riders`**
-2. Guard double-delivery attempts (`409 ILLEGAL_TRANSITION`) with zero double-decrement of rider capacity
-3. Add delivery capacity-release tests in `tests/stateMachine.test.ts` (or dedicated `tests/delivery.test.ts`)
+1. Create `scripts/simulator.ts` driving only public HTTP endpoints (`seed`, `create`, signed `webhook`, `location`, `offers`, `accept`/`decline`, `status`), reporting p50/p95 assignment latency and checking zero duplicate assignments / zero capacity violations
+2. Add `"simulator": "tsx scripts/simulator.ts"` script to `package.json`
+3. Add simulator unit/contract tests so it stays verified without local Docker (and ready to run against live Render deployment for committed evidence)
 
 ---
 
@@ -943,10 +982,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 13 | 🟢 On Track |
-| Time | 26h | 14h | 🟢 Ahead |
-| Phase | 3 of 5 | 3 (80%) | 🟢 Good |
-| Tests Passing | All | 95/95 | 🟢 Green |
+| Commits | 23 | 14 | 🟢 On Track |
+| Time | 26h | 14.5h | 🟢 Ahead |
+| Phase | 3 of 5 | 3 (100% ✅) | 🟢 Good |
+| Tests Passing | All | 101/101 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1352,8 +1391,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:23 IST  
-**Next Build Session:** C14 - Pickup, Delivery & Capacity Release (Phase 3)
+**Last Updated:** 26 Dec 2026, 21:26 IST  
+**Next Build Session:** C15 - Dispatch Simulator (Phase 4)
 
 ---
 
