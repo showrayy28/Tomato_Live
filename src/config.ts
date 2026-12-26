@@ -4,6 +4,16 @@ import { config as loadEnv } from 'dotenv';
 // Load environment variables from .env file
 loadEnv();
 
+// Strict boolean env parser (z.coerce.boolean() treats "false" as true!)
+const envBoolean = z.preprocess((val) => {
+  if (typeof val === 'string') {
+    const normalized = val.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0' || normalized === '') return false;
+  }
+  return val;
+}, z.boolean());
+
 // Config schema with Zod validation
 const ConfigSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -14,13 +24,13 @@ const ConfigSchema = z.object({
   WEBHOOK_SECRET: z.string().min(1, 'WEBHOOK_SECRET is required'),
   
   // Optional configs
-  ENABLE_EVAL_HOOKS: z.coerce.boolean().default(false),
+  ENABLE_EVAL_HOOKS: envBoolean.default(false),
   OPENAI_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().default('gpt-4'),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
-  SURGE_ENABLED: z.coerce.boolean().default(false),
-  BATCHING_ENABLED: z.coerce.boolean().default(false),
-  RATE_LIMITING_ENABLED: z.coerce.boolean().default(false),
+  SURGE_ENABLED: envBoolean.default(false),
+  BATCHING_ENABLED: envBoolean.default(false),
+  RATE_LIMITING_ENABLED: envBoolean.default(false),
 });
 
 // Parse and validate environment variables at module load time

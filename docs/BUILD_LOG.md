@@ -403,7 +403,7 @@ README.md             # Project documentation (475 lines)
 
 #### C05: JWT Auth and Roles ✅
 - **Branch:** `feat/auth`
-- **Commit:** Pending merge to `main`
+- **Commit:** `4dd1f62` → merged to `main` as `f84a47c`
 - **Time:** 0.75 hours
 - **Completed:** 26 Dec 2026, 20:46 IST
 
@@ -462,32 +462,86 @@ docs/CONTEXT.md
 
 **Security Note:** Public `POST /api/auth/register` currently accepts all four roles (`customer`, `restaurant`, `rider`, `admin`) per C05 specification; restrict self-registration of `admin` before opening to untrusted public traffic.
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/f84a47c
+
+---
+
+#### C06: Seed Evaluator Actors ✅
+- **Branch:** `feat/eval-actors`
+- **Commit:** Pending merge to `main`
+- **Time:** 1 hour
+- **Completed:** 26 Dec 2026, 20:52 IST
+
+**What was built:**
+- Fixed `src/config.ts` boolean env parsing
+  - Replaced `z.coerce.boolean()` with strict `envBoolean` (`"false"` / `"0"` / `""` → `false`, `"true"` / `"1"` → `true`)
+  - Applied to `ENABLE_EVAL_HOOKS`, `SURGE_ENABLED`, `BATCHING_ENABLED`, `RATE_LIMITING_ENABLED`
+- Created `src/redis/client.ts`
+  - Shared `ioredis` singleton (`maxRetriesPerRequest: null`, `enableReadyCheck: true`, `lazyConnect: true`)
+  - `createSubscriber()` helper for future blocking Pub/Sub SSE streams (C16)
+- Created `src/modules/eval/service.ts`
+  - `seedActors(rawBody)` gated by `config.ENABLE_EVAL_HOOKS` (`false` → uniform `404 NOT_FOUND`)
+  - Zod v4 validation for `customers`, `restaurants`, `riders`, optional `near`, valid `lat`/`lng`, and rider `capacity` strictly `1..10`
+  - Request-scoped bcrypt hash cache (`Map<string, string>`) with ephemeral random fallback password (zero hardcoded secrets; 1 bcrypt hash for shared passwords)
+  - Single `withTx` SQL transaction upserting `users`, `restaurants`, and `riders` idempotently (`ON CONFLICT DO NOTHING`, returning existing IDs; `409 EMAIL_ROLE_CONFLICT` if email belongs to another role)
+  - Strictly after SQL commit, writes rider hot state via one Redis `multi()` pipeline: `GEOADD city:1:riders:geo lng lat rider_id` (longitude first), `SET rider:<id>:heartbeat <ts> EX 60`, `HSET rider:<id>:location`, `EXPIRE ... 90`
+  - Places actors missing explicit coordinates randomly within 2 km of `near`
+- Created `src/api/routes/eval.ts`
+  - Mounted `POST /api/eval/actors` (no auth, exact evaluator contract `201 { customers, restaurants, riders }`)
+- Updated `src/api/app.ts` and `src/api/routes/docs.ts`
+  - Wired `/api/eval` router and documented `POST /api/eval/actors` + schemas in Swagger `/docs`
+- Created `tests/eval.test.ts`
+  - 8 Vitest + Supertest tests covering `ENABLE_EVAL_HOOKS="false"` parsing bug fix, flag-off `404`, response shape `201`, single-hash reuse, tx-before-Redis ordering, lng-first `GEOADD` + `EX 60`/`EX 90`, <= 2 km placement around `near`, double-call idempotency, role conflict `409`, capacity `0`/`11` & missing coords `400`, and OpenAPI spec
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 3/3 test files passed, **34/34 tests passed** (`schema.test.ts` 8/8, `auth.test.ts` 18/18, `eval.test.ts` 8/8)
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres/Redis integration test pending database availability (DEV-001)
+
+**Files Created:**
+```
+src/redis/client.ts
+src/modules/eval/service.ts
+src/api/routes/eval.ts
+tests/eval.test.ts
+```
+
+**Files Modified:**
+```
+src/config.ts
+src/api/app.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C05 - JWT Auth and Roles  
-**Current Progress:** 5/23 commits (21.7%)  
-**Time Spent:** ~4.75 hours  
-**Time Remaining:** ~21.25 hours
+**Last Completed:** C06 - Seed Evaluator Actors  
+**Current Progress:** 6/23 commits (26.1%)  
+**Time Spent:** ~5.75 hours  
+**Time Remaining:** ~20.25 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C06 - Seed Evaluator Actors (1 hour)
+**Next Up:** C07 - Idempotent Order Creation (1.25 hours)
 
 ---
 
-## 📋 Next Steps (C06)
+## 📋 Next Steps (C07)
 
-**Branch:** `feat/eval-actors`  
-**Estimated Time:** 1 hour
+**Branch:** `feat/idempotent-orders`  
+**Estimated Time:** 1.25 hours
 
 **To Build:**
-1. Add Redis client (`src/redis/client.ts`)
-2. Create evaluator actor seeding service (`src/modules/eval/service.ts`) gated by `ENABLE_EVAL_HOOKS`
-3. Mount `POST /api/eval/actors` route (no auth; 404 when flag disabled)
-4. Seed users/restaurants/riders + Redis GEO (`city:1:riders:geo`) + heartbeat TTL 60s
-5. Add unit/HTTP tests in `tests/eval.test.ts`
+1. Add recursive sorted-key SHA-256 `hashRequest(body)` helper in `src/utils/crypto.ts`
+2. Create `src/modules/orders/types.ts`, `repository.ts`, `service.ts` with `Idempotency-Key` lock via `idempotency_keys` primary key insert
+3. Insert `orders`, `PENDING` `payments`, and `order_events` inside one `withTx` transaction
+4. Mount `POST /api/orders` (`authenticate`, `requireRole('customer')`) and update OpenAPI `/docs`
+5. Add tests in `tests/orders.test.ts` (10 parallel identical requests → 1 order; changed payload → `409`)
 
 ---
 
@@ -495,8 +549,8 @@ docs/CONTEXT.md
 
 ### Tonight Before Sleep
 - **Target:** C01-C06 complete
-- **Status:** 5/6 done (83%)
-- **Remaining:** C06 (eval actors)
+- **Status:** 6/6 done (100%) ✅
+- **Remaining:** None — checkpoint hit!
 
 ### Tomorrow 27 Dec, 2 PM
 - **Target:** C07-C13 complete (dispatch core)
@@ -516,10 +570,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 5 | 🟢 On Track |
-| Time | 26h | 4.75h | 🟢 Ahead |
-| Phase | 2 of 5 | 2 (20%) | 🟢 Good |
-| Tests Passing | All | 26/26 | 🟢 Green |
+| Commits | 23 | 6 | 🟢 On Track |
+| Time | 26h | 5.75h | 🟢 Ahead |
+| Phase | 2 of 5 | 2 (40%) | 🟢 Good |
+| Tests Passing | All | 34/34 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -925,8 +979,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 20:46 IST  
-**Next Build Session:** C06 - Seed Evaluator Actors
+**Last Updated:** 26 Dec 2026, 20:52 IST  
+**Next Build Session:** C07 - Idempotent Order Creation
 
 ---
 
