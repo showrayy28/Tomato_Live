@@ -564,6 +564,74 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/riders/{id}/location': {
+      post: {
+        tags: ['Riders'],
+        summary: 'Ingest rider GPS ping (Redis hot path)',
+        description:
+          'Writes rider coordinates atomically to Redis GEO (longitude first), sets a 60s heartbeat TTL key, and caches latest location with a 90s TTL. Performs zero PostgreSQL writes.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'Must match the authenticated rider JWT sub claim'
+          }
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/LocationPingRequest' }
+            }
+          }
+        },
+        responses: {
+          '202': {
+            description: 'Location ping accepted',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    accepted: { type: 'boolean', example: true },
+                    rider_id: { type: 'string', format: 'uuid' },
+                    timestamp: { type: 'integer', example: 1700000000000 }
+                  },
+                  required: ['accepted', 'rider_id', 'timestamp']
+                }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid rider UUID or coordinates',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '403': {
+            description: 'Caller is not the specified rider',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
     }
   },
   components: {
@@ -802,6 +870,16 @@ export const openApiSpec = {
           payment_status: { type: 'string', enum: ['SUCCEEDED', 'FAILED'] }
         },
         required: ['received', 'event_id', 'order_id', 'payment_status']
+      },
+      LocationPingRequest: {
+        type: 'object',
+        description: 'Accepts {lat, lng} or {latitude, longitude} with optional integer timestamp',
+        properties: {
+          lat: { type: 'number', minimum: -90, maximum: 90, example: 12.9716 },
+          lng: { type: 'number', minimum: -180, maximum: 180, example: 77.5946 },
+          timestamp: { type: 'integer', example: 1700000000000 }
+        },
+        required: ['lat', 'lng']
       },
       Error: {
         type: 'object',
