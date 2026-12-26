@@ -36,7 +36,16 @@ describe('C15: Dispatch Simulator', () => {
     expect(opts.ignoreRate).toBe(0.3);
     expect(opts.skipDbCheck).toBe(true);
 
-    expect(() => parseCliArgs([], {})).toThrow(/WEBHOOK_SECRET/);
+    expect(() => parseCliArgs([], {})).toThrow(/PAYMENT_WEBHOOK_SECRET/);
+    expect(
+      parseCliArgs([], { PAYMENT_WEBHOOK_SECRET: 'official-sim-secret' }).webhookSecret
+    ).toBe('official-sim-secret');
+    expect(
+      parseCliArgs([], {
+        PAYMENT_WEBHOOK_SECRET: 'official-sim-secret',
+        WEBHOOK_SECRET: 'legacy-sim-secret',
+      }).webhookSecret
+    ).toBe('official-sim-secret');
     expect(() =>
       parseCliArgs(['--riders', '0'], { WEBHOOK_SECRET: 's' })
     ).toThrow(/--riders/);

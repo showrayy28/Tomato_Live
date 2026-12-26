@@ -257,21 +257,20 @@ Authorization: Bearer <token>
 
 ### Render.com (Recommended)
 
-**Option A — Split API + Worker (default `render.yaml`):**
+**Option A — Single-Service Free Tier (default `render.yaml`, ₹0/month):**
 ```bash
 # 1. Push to GitHub
 git push origin main
 
 # 2. Render Dashboard → New → Blueprint → select showrayy28/Tomato_Live
-#    - tomato-live-api (free web service, runs: npm run migrate && npm start)
-#    - tomato-live-worker (starter $7/mo always-on worker, runs: npm run start:worker)
+#    - tomato-live-api (free web service, RUN_EMBEDDED_WORKER=true, ENABLE_EVAL_HOOKS=true)
+#      runs: npm run migrate && npm start
 #    - tomato-redis (free Redis, maxmemoryPolicy: noeviction)
 #    - tomato-db (free Postgres)
-#    Note: copy JWT_SECRET and WEBHOOK_SECRET from tomato-live-api to tomato-live-worker!
 ```
 
-**Option B — Single-Service Free Tier (`RUN_EMBEDDED_WORKER=true`):**
-- Set `RUN_EMBEDDED_WORKER=true` on `tomato-live-api` (runs Express + outbox publisher + dispatch worker + timeout worker + reconciler inside one process with graceful `SIGTERM`/`SIGINT` shutdown) and omit `tomato-live-worker`.
+**Option B — Split API + Worker (uncomment `tomato-live-worker` in `render.yaml`):**
+- Set `RUN_EMBEDDED_WORKER=false` on `tomato-live-api` and uncomment the `tomato-live-worker` service (`npm run start:worker`, copy `JWT_SECRET` & `PAYMENT_WEBHOOK_SECRET` from `tomato-live-api`).
 
 **Production build & start commands:**
 ```bash
@@ -307,7 +306,7 @@ npm run test:watch     # Run tests in watch mode
 DATABASE_URL=postgresql://...        # PostgreSQL URL (auto-enables SSL on prod or sslmode=require)
 REDIS_URL=redis://...                # Redis/rediss:// TLS URL (Upstash/Render supported)
 JWT_SECRET=minimum_32_chars          # JWT HS256 signing key (min 32 chars)
-WEBHOOK_SECRET=webhook_key           # Payment webhook HMAC-SHA256 secret
+PAYMENT_WEBHOOK_SECRET=webhook_key   # Official webhook HMAC secret (legacy WEBHOOK_SECRET also accepted)
 
 # Runtime & Security Flags (Optional)
 NODE_ENV=development                 # development | production | test
@@ -445,7 +444,7 @@ tomato-live/
 ## 📊 Build Status
 
 **Progress:** 17/23 commits (73.9%) — **All Mandatory Features (M1–M7) Complete ✅**  
-**Tests:** 15/15 test files passing (120/120 tests)  
+**Tests:** 15/15 test files passing (124/124 tests)  
 **Last Updated:** 26 Dec 2026  
 **See:** [docs/BUILD_LOG.md](./docs/BUILD_LOG.md)
 

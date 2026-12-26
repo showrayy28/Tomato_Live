@@ -236,7 +236,7 @@ export const openApiSpec = {
         tags: ['Evaluator'],
         summary: 'Seed evaluator test actors (flag-gated)',
         description:
-          'Idempotently seeds customers, restaurants, and riders in one SQL transaction and writes rider GEO/heartbeat keys to Redis. Returns 404 when ENABLE_EVAL_HOOKS is false.',
+          'Idempotently seeds customers, restaurants, and riders in one SQL transaction and writes rider GEO/heartbeat keys to Redis. Supports both the official count format ({ riders: 100, restaurants: 10, customers: 100, near, rider_capacity: 2 } -> returns JWT tokens & capacity) and the legacy array format. Returns 404 when ENABLE_EVAL_HOOKS is false.',
         requestBody: {
           required: true,
           content: {
@@ -1105,14 +1105,25 @@ export const openApiSpec = {
       },
       PaymentWebhookRequest: {
         type: 'object',
+        description:
+          'Supports both the official nested format ({ id, type: "payment.succeeded" | "payment.failed", data: { order_id, amount } }) and the flat format ({ event_id, order_id, amount_paise | amount, status }).',
         properties: {
+          id: { type: 'string', example: 'evt_123' },
+          type: { type: 'string', enum: ['payment.succeeded', 'payment.failed'] },
+          data: {
+            type: 'object',
+            properties: {
+              order_id: { type: 'string', format: 'uuid' },
+              amount: { type: 'number', exclusiveMinimum: 0, example: 499 },
+              amount_paise: { type: 'integer', minimum: 1, example: 49900 }
+            }
+          },
           event_id: { type: 'string', example: 'evt_01JXYZ123' },
           order_id: { type: 'string', format: 'uuid' },
           amount_paise: { type: 'integer', minimum: 1, example: 24950 },
           amount: { type: 'number', exclusiveMinimum: 0, example: 249.5, description: 'Alternative to amount_paise (in rupees)' },
           status: { type: 'string', enum: ['SUCCEEDED', 'FAILED'], default: 'SUCCEEDED' }
-        },
-        required: ['event_id', 'order_id']
+        }
       },
       PaymentWebhookResponse: {
         type: 'object',

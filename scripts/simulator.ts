@@ -198,9 +198,12 @@ export function parseCliArgs(
     throw new Error(`--base-url must use http or https protocol: ${baseUrl}`);
   }
 
-  const webhookSecret = env.WEBHOOK_SECRET;
-  if (!webhookSecret || webhookSecret.trim().length === 0) {
-    throw new Error('WEBHOOK_SECRET environment variable is required to sign webhooks');
+  const webhookSecret =
+    env.PAYMENT_WEBHOOK_SECRET?.trim() || env.WEBHOOK_SECRET?.trim();
+  if (!webhookSecret) {
+    throw new Error(
+      'PAYMENT_WEBHOOK_SECRET (or legacy WEBHOOK_SECRET) environment variable is required to sign webhooks'
+    );
   }
 
   return {

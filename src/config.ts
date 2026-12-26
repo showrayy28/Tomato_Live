@@ -15,25 +15,47 @@ const envBoolean = z.preprocess((val) => {
 }, z.boolean());
 
 // Config schema with Zod validation
-const ConfigSchema = z.object({
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  PORT: z.coerce.number().int().positive().default(3000),
-  DATABASE_URL: z.string().url().min(1, 'DATABASE_URL is required'),
-  REDIS_URL: z.string().url().min(1, 'REDIS_URL is required'),
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-  WEBHOOK_SECRET: z.string().min(1, 'WEBHOOK_SECRET is required'),
-  
-  // Optional configs
-  ENABLE_EVAL_HOOKS: envBoolean.default(false),
-  RUN_EMBEDDED_WORKER: envBoolean.default(false),
-  ALLOW_ADMIN_SELF_REGISTER: envBoolean.default(false),
-  OPENAI_API_KEY: z.string().optional(),
-  LLM_MODEL: z.string().default('gpt-4'),
-  LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
-  SURGE_ENABLED: envBoolean.default(false),
-  BATCHING_ENABLED: envBoolean.default(false),
-  RATE_LIMITING_ENABLED: envBoolean.default(false),
-});
+const ConfigSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    PORT: z.coerce.number().int().positive().default(3000),
+    DATABASE_URL: z.string().url().min(1, 'DATABASE_URL is required'),
+    REDIS_URL: z.string().url().min(1, 'REDIS_URL is required'),
+    JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
+    PAYMENT_WEBHOOK_SECRET: z.string().optional(),
+    WEBHOOK_SECRET: z.string().optional(),
+
+    // Optional configs
+    ENABLE_EVAL_HOOKS: envBoolean.default(false),
+    RUN_EMBEDDED_WORKER: envBoolean.default(false),
+    ALLOW_ADMIN_SELF_REGISTER: envBoolean.default(false),
+    OPENAI_API_KEY: z.string().optional(),
+    LLM_MODEL: z.string().default('gpt-4'),
+    LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
+    SURGE_ENABLED: envBoolean.default(false),
+    BATCHING_ENABLED: envBoolean.default(false),
+    RATE_LIMITING_ENABLED: envBoolean.default(false),
+  })
+  .superRefine((data, ctx) => {
+    const effective =
+      data.PAYMENT_WEBHOOK_SECRET?.trim() || data.WEBHOOK_SECRET?.trim();
+    if (!effective) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_WEBHOOK_SECRET'],
+        message: 'PAYMENT_WEBHOOK_SECRET (or legacy WEBHOOK_SECRET) is required',
+      });
+    }
+  })
+  .transform((data) => {
+    const effectiveWebhookSecret =
+      data.PAYMENT_WEBHOOK_SECRET?.trim() || data.WEBHOOK_SECRET?.trim() || '';
+    return {
+      ...data,
+      PAYMENT_WEBHOOK_SECRET: effectiveWebhookSecret,
+      WEBHOOK_SECRET: effectiveWebhookSecret,
+    };
+  });
 
 // Parse and validate environment variables at module load time
 let config: z.infer<typeof ConfigSchema>;
