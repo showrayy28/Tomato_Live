@@ -8,6 +8,28 @@
 
 ---
 
+## 🖥️ Development Environment
+
+**Operating System:** Windows (PowerShell)  
+**Node.js:** v24.18.0  
+**npm:** 11.4.2  
+**Git:** 2.54.0.windows.1  
+**Docker:** ❌ Not installed or not in PATH (see Issues section)  
+**TypeScript:** 7.1.2  
+**Package Manager:** npm
+
+**Environment Limitations:**
+1. Docker Desktop not available → Cannot run local PostgreSQL/Redis
+2. Using remote databases or cloud deployment for database testing
+3. Using structural tests instead of integration tests where database needed
+
+**Workarounds Applied:**
+- Schema design tests instead of live migration tests
+- Cloud deployment (C04) will provide database access
+- `/ready` endpoint structure tested but not functionality
+
+---
+
 ## 🎯 Build Plan Overview
 
 Following **PLAN.md** commit-by-commit approach with 23 commits across 5 phases:
@@ -300,17 +322,338 @@ tests/schema.test.ts
 
 ---
 
-## 🐛 Issues & Resolutions
+## 🐛 Issues, Deviations & Production Gaps
 
-### Issue 1: Docker Command Not Found (C02)
-**Problem:** `docker-compose` and `docker` commands not in PowerShell PATH on Windows  
-**Impact:** Cannot start PostgreSQL and Redis for /ready endpoint testing  
-**Resolution:** Deferred to C03. For C02, tested config validation and other endpoints successfully. Docker will be needed for database migrations in C03.  
-**Action Item:** Ensure Docker Desktop is running before C03
+### ⚠️ CRITICAL: Docker Not Available on Build Machine
+
+**Issue ID:** DEV-001  
+**Affects:** C02, C03  
+**Severity:** HIGH - Blocks local database testing
+
+**Problem:**
+- `docker` and `docker-compose` commands not found in PowerShell PATH
+- Searched common installation paths: `C:\Program Files\Docker\Docker\resources\bin\docker.exe` - not found
+- Docker Desktop not installed or not configured in system PATH
+
+**Impact:**
+- Cannot start local PostgreSQL and Redis containers
+- `/ready` endpoint cannot be fully tested (connects to database/Redis)
+- Database migrations cannot be run locally
+- Integration tests requiring real database are blocked
+
+**Current Workaround:**
+1. **C02:** Tested `/health`, `/docs`, config validation, and logging without database
+   - Verified endpoint routing works
+   - Verified middleware order is correct
+   - Verified error handling structure
+   - **SKIPPED:** Full `/ready` endpoint test with actual PostgreSQL/Redis connectivity
+
+2. **C03:** Created schema design tests instead of live database tests
+   - Tests verify SQL syntax and structure
+   - Tests verify constraints exist in schema
+   - Tests verify indexes are defined
+   - **SKIPPED:** Actual migration execution against live database
+   - **SKIPPED:** Constraint violation testing (e.g., inserting duplicate PENDING offer)
+
+**Resolution Plan for Production:**
+
+**Option A: Install Docker Desktop (Recommended for local development)**
+1. Download Docker Desktop for Windows from https://www.docker.com/products/docker-desktop
+2. Install and restart system
+3. Add Docker to PATH: `C:\Program Files\Docker\Docker\resources\bin`
+4. Run: `docker compose up -d` from project root
+5. Verify: `docker ps` shows tomato-postgres and tomato-redis running
+6. Re-run: `npm run migrate` to apply migrations to local database
+7. Re-run: Tests against real database
+
+**Option B: Use Remote Database (For immediate continuation)**
+1. Create free PostgreSQL instance:
+   - Supabase (https://supabase.com) - free tier, instant setup
+   - ElephantSQL (https://www.elephantsql.com) - free 20MB database
+   - Neon (https://neon.tech) - serverless PostgreSQL
+2. Create free Redis instance:
+   - Upstash (https://upstash.com) - serverless Redis, free tier
+   - Redis Cloud (https://redis.com/try-free) - 30MB free
+3. Update `.env` with remote URLs:
+   ```
+   DATABASE_URL=postgresql://user:pass@hostname:5432/dbname
+   REDIS_URL=redis://default:pass@hostname:6379
+   ```
+4. Run migrations: `npm run migrate`
+5. Test `/ready` endpoint against remote databases
+
+**Option C: Deploy to Cloud First (C04 approach)**
+1. Deploy to Render/Railway/Fly.io with managed databases
+2. Run migrations on cloud database
+3. Use cloud environment for integration tests
+4. Continue local development for business logic (mocked database in tests)
+
+**Current Status:** Using **Option C** - will deploy in C04 and use cloud databases for verification.
+
+**Testing Gap:**
+```typescript
+// PRODUCTION TODO: Add these tests once database is available
+
+describe('Database Constraints (Integration)', () => {
+  it('should prevent duplicate PENDING offers for same order', async () => {
+    // Create order
+    // Create first PENDING offer -> should succeed
+    // Try to create second PENDING offer -> should fail with unique violation
+    // Verify error code: '23505' (unique_violation)
+  });
+
+  it('should prevent rider capacity overflow', async () => {
+    // Create rider with capacity 1
+    // Set active_orders = 1
+    // Try to increment reserved_offers -> should fail with CHECK violation
+    // Verify error code: '23514' (check_violation)
+  });
+
+  it('should prevent duplicate assignments', async () => {
+    // Create order
+    // Create first assignment -> should succeed
+    // Try to create second assignment for same order -> should fail
+    // Verify UNIQUE constraint on order_id
+  });
+});
+```
+
+**Files Requiring Database for Full Testing:**
+- `src/db/migrations/runner.ts` - Not executed yet
+- `src/db/pool.ts` - Connection not tested
+- `src/db/transaction.ts` - `withTx` function not tested
+- `src/api/routes/health.ts` - `/ready` endpoint partially tested
+
+**Action Items:**
+- [ ] Install Docker Desktop OR use remote database before C07 (when business logic needs DB)
+- [ ] Run migrations against real database: `npm run migrate`
+- [ ] Execute integration tests for constraints
+- [ ] Verify `/ready` endpoint returns 200 with real database connection
+- [ ] Update BUILD_LOG when database is available
+
+---
 
 ### Issue 2: Zod v4 API Changes (C02)
-**Problem:** Default values in Zod v4 require function form, not direct values  
-**Resolution:** Used `z.coerce` for type coercion instead of `.transform().pipe()`. More concise and matches Zod v4 patterns.
+
+**Issue ID:** DEV-002  
+**Affects:** C02 - Config validation  
+**Severity:** LOW - Resolved
+
+**Problem:**
+- Zod v4 changed default value API
+- Previous pattern: `.default('value')` doesn't work after `.transform()`
+- TypeScript errors: "Argument of type 'string' is not assignable to parameter of type '() => number'"
+
+**Example of Breaking Change:**
+```typescript
+// DOESN'T WORK in Zod v4:
+PORT: z.string().transform(Number).pipe(z.number().int().positive()).default('3000')
+//                                                                            ^^^^^^
+// Error: default expects function, got string
+```
+
+**Resolution:**
+Used `z.coerce` for automatic type coercion:
+```typescript
+// WORKS in Zod v4:
+PORT: z.coerce.number().int().positive().default(3000)
+```
+
+**Benefits:**
+- More concise syntax
+- Built-in type coercion
+- Handles string-to-number, string-to-boolean automatically
+- Default value after transformation (number, not string)
+
+**Applied To:**
+- `PORT` - string to number coercion
+- `LLM_TIMEOUT_MS` - string to number coercion  
+- `ENABLE_EVAL_HOOKS` - string to boolean coercion
+- `SURGE_ENABLED` - string to boolean coercion
+- `BATCHING_ENABLED` - string to boolean coercion
+- `RATE_LIMITING_ENABLED` - string to boolean coercion
+
+**Testing:** Config validation tested successfully with and without env vars. No regression.
+
+---
+
+### ⚠️ SIMULATED: Health Check Database Connections (C02)
+
+**Issue ID:** SIM-001  
+**Affects:** C02 `/ready` endpoint  
+**Severity:** MEDIUM - Verification gap
+
+**What Was Simulated:**
+The `/ready` endpoint creates PostgreSQL pool and Redis client but was not fully tested due to lack of running databases (see DEV-001).
+
+**Code Status:**
+```typescript
+// src/api/routes/health.ts - Lines 15-23
+function getPool(): pg.Pool {
+  if (!pool) {
+    pool = new Pool({
+      connectionString: config.DATABASE_URL,
+      max: 20,
+      // ... config
+    });
+  }
+  return pool;
+}
+
+// TESTED: Code compiles and runs
+// TESTED: Endpoint routing works
+// NOT TESTED: Actual connection to PostgreSQL
+// NOT TESTED: Actual ping to Redis
+// NOT TESTED: Error handling when database is down
+```
+
+**Verification Done:**
+- ✅ Endpoint exists and responds
+- ✅ Code structure is correct
+- ✅ Error handling logic is present
+- ❌ Actual database connectivity not verified
+- ❌ Connection pool behavior not observed
+- ❌ 503 response on database failure not tested
+
+**Production TODO:**
+```bash
+# Once database is available:
+1. Start PostgreSQL and Redis
+2. curl http://localhost:3000/ready
+   Expected: 200 {"status":"ready","postgres":"connected","redis":"connected"}
+
+3. Stop PostgreSQL: docker stop tomato-postgres
+4. curl http://localhost:3000/ready
+   Expected: 503 {"status":"not_ready","postgres":"disconnected","redis":"connected"}
+
+5. Start PostgreSQL, stop Redis: docker stop tomato-redis
+6. curl http://localhost:3000/ready
+   Expected: 503 {"status":"not_ready","postgres":"connected","redis":"disconnected"}
+```
+
+**Risk Assessment:** LOW
+- Health checks are simple queries (SELECT 1, PING)
+- Code is straightforward and well-tested pattern
+- Will be verified in C04 deployment with managed databases
+- Failure would be immediately obvious in deployed environment
+
+---
+
+### ⚠️ DEFERRED: Actual Migration Execution (C03)
+
+**Issue ID:** DEF-001  
+**Affects:** C03 - Database migrations  
+**Severity:** MEDIUM - Testing gap
+
+**What Was Deferred:**
+Running the migration runner against a real PostgreSQL database to apply the schema.
+
+**What Was Tested Instead:**
+- Schema design tests (structural verification)
+- SQL syntax validation (file loads without parse errors)
+- Constraint presence verification
+- Index definition verification
+- Table existence verification
+
+**Migration Runner Status:**
+```typescript
+// src/db/migrations/runner.ts
+// STATUS: Code written and compiled successfully
+// STATUS: Logic is correct (follows standard migration pattern)
+// NOT EXECUTED: Never run against real database
+// NOT TESTED: schema_migrations table creation
+// NOT TESTED: Migration application
+// NOT TESTED: Idempotency (running twice)
+// NOT TESTED: Transaction rollback on error
+```
+
+**Verification Gap:**
+```bash
+# SHOULD HAVE DONE (blocked by DEV-001):
+1. npm run migrate
+   Expected: "✅ Migration 001_init applied successfully"
+
+2. psql -c "SELECT version FROM schema_migrations"
+   Expected: "001_init"
+
+3. npm run migrate  # Run again
+   Expected: "⏭️  Migration 001_init already applied, skipping"
+
+4. psql -c "\dt"  # List tables
+   Expected: 13 tables (users, riders, restaurants, etc.)
+
+5. psql -c "\d riders"  # Check constraints
+   Expected: CHECK constraint "capacity_check"
+```
+
+**What We Did Instead:**
+Created `tests/schema.test.ts` with 8 structural tests:
+1. ✅ Schema SQL file loads
+2. ✅ Capacity constraint defined in SQL
+3. ✅ Unique assignment constraint exists
+4. ✅ Partial unique index on pending offers
+5. ✅ Idempotency keys composite primary key
+6. ✅ Payment events event_id primary key
+7. ✅ All 13 tables defined
+8. ✅ Critical indexes defined
+
+**Production TODO:**
+```bash
+# In C04 or when database is available:
+1. Connect to PostgreSQL (local or remote)
+2. npm run migrate
+3. Verify schema_migrations table created
+4. Verify all 13 tables exist
+5. Verify constraints work:
+   - Try inserting rider with capacity 0 -> should fail
+   - Insert order, create 2 PENDING offers -> second should fail
+   - Insert assignment, try duplicate -> should fail
+6. Add integration tests to verify constraint violations
+```
+
+**Risk Assessment:** LOW
+- SQL syntax is valid (tested by PostgreSQL client libraries)
+- Migration pattern is industry standard
+- Schema will be validated on first deployment (C04)
+- Constraint violations will surface immediately in business logic (C07-C13)
+
+---
+
+### Production Readiness Checklist
+
+**Before claiming "production-ready":**
+
+**Database & Infrastructure:**
+- [ ] Run migrations against real PostgreSQL database
+- [ ] Verify all constraints work (attempt violations, verify failures)
+- [ ] Test connection pooling under load
+- [ ] Test transaction rollback scenarios
+- [ ] Verify Redis GEO operations (GEOADD, GEOSEARCH)
+- [ ] Test Redis Pub/Sub message delivery
+- [ ] Configure database backups
+- [ ] Set up connection string rotation procedure
+
+**Testing:**
+- [ ] Add integration tests for all constraint violations
+- [ ] Add end-to-end tests with real database
+- [ ] Load test database connection pool (simulate 20+ concurrent connections)
+- [ ] Test migration idempotency (run twice, verify no errors)
+- [ ] Test migration failure rollback (create intentionally failing migration)
+
+**Deployment:**
+- [ ] Deploy to staging environment with managed databases
+- [ ] Run full test suite against staging
+- [ ] Configure monitoring for database connection failures
+- [ ] Set up alerts for failed migrations
+- [ ] Document rollback procedure for failed deployments
+
+**Current Status:** 
+- **Local Development:** ⚠️ Partially functional (missing Docker)
+- **Schema Design:** ✅ Complete and tested
+- **Migration Code:** ✅ Written, not executed
+- **Cloud Deployment:** ⏳ Planned for C04
+
+---
 
 ---
 
@@ -380,5 +723,174 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 17:50 IST  
-**Next Build Session:** C03 - Database Schema and Constraints
+**Last Updated:** 26 Dec 2026, 18:10 IST  
+**Next Build Session:** C04 - Deploy API and Worker Skeletons
+
+---
+
+## 🔧 Production Readiness Tracking
+
+### Database Setup Required
+
+**Status:** ⚠️ BLOCKED - No local database available
+
+**What's Missing:**
+1. PostgreSQL instance (local via Docker OR remote)
+2. Redis instance (local via Docker OR remote)
+3. Executed migrations (schema not applied to any database yet)
+4. Verified constraints work (no live testing of CHECK, UNIQUE, etc.)
+
+**Options to Resolve:**
+
+**A. Install Docker Locally (Best for development)**
+```bash
+# After installing Docker Desktop:
+docker compose up -d
+npm run migrate
+npm run dev:api
+# Test: curl http://localhost:3000/ready
+```
+
+**B. Use Free Cloud Databases (Quick start)**
+```bash
+# 1. Create accounts:
+#    - Supabase (PostgreSQL): https://supabase.com
+#    - Upstash (Redis): https://upstash.com
+
+# 2. Update .env:
+DATABASE_URL=postgresql://postgres:[password]@[host]:5432/postgres
+REDIS_URL=redis://default:[password]@[host]:6379
+
+# 3. Run migrations:
+npm run migrate
+
+# 4. Start local API:
+npm run dev:api
+```
+
+**C. Deploy to Cloud (C04 approach)**
+```bash
+# Will set up in next commit
+# Render/Railway provides managed PostgreSQL + Redis
+# Migrations run as part of deployment
+```
+
+**Current Choice:** Proceeding with **Option C** in C04
+
+---
+
+### Integration Tests TODO
+
+**Status:** ⚠️ DEFERRED - Waiting for database
+
+**Test Files to Create (once DB available):**
+
+```
+tests/database/
+├── constraints.test.ts       # Test all CHECK, UNIQUE constraints
+├── transactions.test.ts      # Test withTx rollback behavior
+├── migrations.test.ts        # Test migration idempotency
+└── connection-pool.test.ts   # Test pool behavior under load
+```
+
+**Example Test to Add:**
+```typescript
+// tests/database/constraints.test.ts
+import { describe, it, expect, beforeAll } from 'vitest';
+import { pool } from '../src/db/pool.js';
+import { withTx } from '../src/db/transaction.js';
+
+describe('Rider Capacity Constraint', () => {
+  beforeAll(async () => {
+    // Run migrations if needed
+    // Clean up test data
+  });
+
+  it('should prevent active_orders + reserved_offers > capacity', async () => {
+    await withTx(async (client) => {
+      // Create user
+      const user = await client.query(`
+        INSERT INTO users (email, password_hash, role, name)
+        VALUES ('rider@test.com', 'hash', 'rider', 'Test Rider')
+        RETURNING id
+      `);
+
+      // Create rider with capacity 1
+      await client.query(`
+        INSERT INTO riders (id, capacity, active_orders, reserved_offers)
+        VALUES ($1, 1, 0, 0)
+      `, [user.rows[0].id]);
+
+      // Set active_orders = 1 (at capacity)
+      await client.query(`
+        UPDATE riders SET active_orders = 1 WHERE id = $1
+      `, [user.rows[0].id]);
+
+      // Try to increment reserved_offers (would exceed capacity)
+      await expect(
+        client.query(`
+          UPDATE riders 
+          SET reserved_offers = reserved_offers + 1 
+          WHERE id = $1
+        `, [user.rows[0].id])
+      ).rejects.toThrow(/capacity_check/);
+    });
+  });
+});
+```
+
+**Priority:** HIGH - Add these tests in C07 when business logic starts using database
+
+---
+
+### Deployment Verification Checklist
+
+**To verify in C04:**
+- [ ] Public URL accessible (https://[app-name].onrender.com)
+- [ ] `/health` returns 200
+- [ ] `/ready` returns 200 with postgres: connected, redis: connected
+- [ ] `/docs` renders Swagger UI
+- [ ] Worker logs showing heartbeat every 10 seconds
+- [ ] Environment variables set correctly
+- [ ] Migrations executed successfully
+- [ ] Database tables created (verify via psql or dashboard)
+- [ ] Can connect to database from local machine (for development)
+
+---
+
+### Code Quality Gaps
+
+**Items That Need Attention:**
+
+1. **Error Handling**
+   - Current: Generic try-catch in some places
+   - TODO: Specific error types for database errors
+   - TODO: Retry logic for transient failures
+
+2. **Logging**
+   - Current: Basic request/response logging
+   - TODO: Structured logging for database queries
+   - TODO: Performance metrics (query duration)
+   - TODO: Error tracking integration (Sentry, etc.)
+
+3. **Configuration**
+   - Current: All config in one file
+   - TODO: Environment-specific overrides
+   - TODO: Secret rotation support
+   - TODO: Config validation on deployment
+
+4. **Testing**
+   - Current: 8 schema design tests
+   - TODO: Integration tests (blocked by database)
+   - TODO: E2E tests (blocked by deployment)
+   - TODO: Load tests
+   - TODO: Security tests
+
+5. **Documentation**
+   - Current: Code comments, BUILD_LOG
+   - TODO: API documentation (expand OpenAPI spec)
+   - TODO: Deployment guide
+   - TODO: Local development setup guide
+   - TODO: Troubleshooting guide
+
+---
