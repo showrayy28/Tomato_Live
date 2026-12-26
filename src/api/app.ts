@@ -15,8 +15,8 @@ import { trackingRouter } from './routes/tracking.js';
 export function createApp() {
   const app = express();
 
-  // Trust proxy (important for deployment behind reverse proxies)
-  app.set('trust proxy', true);
+  // Trust exactly 1 reverse proxy hop (Render) so req.ip reflects the real client IP
+  app.set('trust proxy', 1);
 
   // Request ID middleware (must be first)
   app.use(requestIdMiddleware);

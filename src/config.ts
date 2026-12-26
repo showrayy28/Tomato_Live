@@ -26,10 +26,15 @@ const ConfigSchema = z
     WEBHOOK_SECRET: z.string().optional(),
 
     // Optional configs
+    PG_POOL_MAX: z.coerce.number().int().min(2).max(50).default(10),
     ENABLE_EVAL_HOOKS: envBoolean.default(false),
     RUN_EMBEDDED_WORKER: envBoolean.default(false),
     ALLOW_ADMIN_SELF_REGISTER: envBoolean.default(false),
     OPENAI_API_KEY: z.string().optional(),
+    LLM_BASE_URL: z.preprocess(
+      (val) => (typeof val === 'string' && val.trim() === '' ? undefined : val),
+      z.string().url('LLM_BASE_URL must be a valid URL').default('https://api.openai.com/v1')
+    ),
     LLM_MODEL: z.string().default('gpt-4'),
     LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
     SURGE_ENABLED: envBoolean.default(false),

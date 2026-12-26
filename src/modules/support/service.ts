@@ -218,9 +218,11 @@ export async function answerSupportQuestion(
     },
   ];
 
+  const completionsUrl = `${config.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
+
   try {
     for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-      const response = await fetchImpl('https://api.openai.com/v1/chat/completions', {
+      const response = await fetchImpl(completionsUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

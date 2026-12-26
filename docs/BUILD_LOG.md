@@ -1102,7 +1102,7 @@ docs/CONTEXT.md
 
 #### C18: Redis Lua Sliding-Window Rate Limiting (B1) ✅
 - **Branch:** `feat/rate-limiting`
-- **Commit:** Pending merge to `main`
+- **Commit:** `9bd22e9` → merged to `main` as `90d5e47`
 - **Time:** 0.5 hours
 - **Completed:** 27 Dec 2026, 00:25 IST
 
@@ -1142,6 +1142,19 @@ README.md
 docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
+
+---
+
+#### C18 Production Hardening Tweaks (`chore/prod-hardening-c18`) ✅
+- **Branch:** `chore/prod-hardening-c18`
+- **Commit:** Pending merge to `main`
+- **Completed:** 27 Dec 2026, 04:13 IST
+
+**Tweaks applied:**
+1. `src/api/app.ts` & `src/api/middleware/ratelimit.ts`: `app.set('trust proxy', 1)` for Render single-hop proxy IP fidelity; bumped defaults to `orders` `120/60s`, `location` `120/60s`, `support` `30/60s`, `auth` `300/60s` (exemptions preserved)
+2. `src/config.ts` & `src/db/pool.ts`: Added `PG_POOL_MAX` (`2..50`, default `10`) for Supabase Free Tier Session Pooler safety
+3. `src/config.ts` & `src/modules/support/service.ts`: Added `LLM_BASE_URL` (default `https://api.openai.com/v1`, empty string → default, trailing slash stripped) for provider-agnostic Groq/OpenAI-compatible tool calling
+4. `render.yaml`: Removed expiring Render free `databases:` (`tomato-db`), set `DATABASE_URL` with `sync: false` (for external Supabase Free Postgres), kept `tomato-redis` (`maxmemoryPolicy: noeviction`, Singapore), enabled `RUN_EMBEDDED_WORKER=true`, `ENABLE_EVAL_HOOKS=true`, and `RATE_LIMITING_ENABLED=true`
 
 ---
 
@@ -1195,7 +1208,7 @@ docs/CONTEXT.md
 | Commits | 23 | 18 | 🟢 On Track |
 | Time | 26h | 19.25h | 🟢 Ahead |
 | Phase | 5 of 5 | 5 (B1 Done) | 🟢 Good |
-| Tests Passing | All | 130/130 | 🟢 Green |
+| Tests Passing | All | 131/131 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---

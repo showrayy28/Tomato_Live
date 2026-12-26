@@ -393,6 +393,39 @@ describe('C17: AI Support Assistant & Ops Delays', () => {
     expect(ok.body.delays[0].category).toBe('RESTAURANT_PREPARATION_DELAY');
   });
 
+  it('uses configurable LLM_BASE_URL (e.g. Groq/OpenAI-compatible) with trailing slash normalized', async () => {
+    const orderId = seedOrder({ customerId: customerA, status: 'READY' });
+    const prevBaseUrl = config.LLM_BASE_URL;
+    const prevKey = config.OPENAI_API_KEY;
+    const seenUrls: string[] = [];
+
+    try {
+      config.LLM_BASE_URL = 'https://api.groq.com/openai/v1///';
+      config.OPENAI_API_KEY = 'gsk-fake-test-key';
+      const fakeFetch = vi.fn(async (input: string | URL | Request) => {
+        seenUrls.push(String(input));
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: 'Ready for pickup!' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      });
+
+      const res = await answerSupportQuestion(
+        { order_id: orderId, question: 'Update?' },
+        { sub: customerA, role: 'customer' },
+        { fetchImpl: fakeFetch as typeof fetch }
+      );
+
+      expect(seenUrls).toEqual(['https://api.groq.com/openai/v1/chat/completions']);
+      expect(res.answer).toBe('Ready for pickup!');
+    } finally {
+      config.LLM_BASE_URL = prevBaseUrl;
+      config.OPENAI_API_KEY = prevKey;
+    }
+  });
+
   it('documents POST /api/support/ask and GET /api/ops/delays in OpenAPI spec', () => {
     expect(openApiSpec.paths).toHaveProperty('/api/support/ask');
     expect(openApiSpec.paths).toHaveProperty('/api/ops/delays');
