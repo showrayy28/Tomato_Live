@@ -129,18 +129,23 @@ describe('Audit fixes regression suite (C06–C12)', () => {
     expect(dispatchOfferedRiderKey('o1', 'r1')).toBe(keysOfferedRiderKey('o1', 'r1'));
   });
 
-  it('places tomato-redis under services: in render.yaml with free-tier embedded worker config', () => {
+  it('uses trust proxy = 1 and configures render.yaml for 31-Jan survival (external Supabase DB + Render free Redis)', () => {
+    expect(app.get('trust proxy')).toBe(1);
+
     const yaml = readFileSync(resolve('render.yaml'), 'utf8');
     const servicesIdx = yaml.indexOf('services:');
-    const databasesIdx = yaml.indexOf('\ndatabases:');
     const redisIdx = yaml.indexOf('- type: redis');
 
     expect(servicesIdx).toBeGreaterThanOrEqual(0);
-    expect(databasesIdx).toBeGreaterThan(servicesIdx);
     expect(redisIdx).toBeGreaterThan(servicesIdx);
-    expect(redisIdx).toBeLessThan(databasesIdx);
+    expect(yaml).not.toMatch(/\r?\ndatabases:/);
     expect(yaml).not.toMatch(/generateValue:\s*true\s*\r?\n\s*sync:\s*false/);
+    expect(yaml).toMatch(/key:\s*DATABASE_URL\s*\r?\n\s*sync:\s*false/);
     expect(yaml).toMatch(/RUN_EMBEDDED_WORKER\s*\r?\n\s*value:\s*true/);
+    expect(yaml).toMatch(/ENABLE_EVAL_HOOKS\s*\r?\n\s*value:\s*true/);
+    expect(yaml).toMatch(/RATE_LIMITING_ENABLED\s*\r?\n\s*value:\s*true/);
     expect(yaml).toContain('PAYMENT_WEBHOOK_SECRET');
+    expect(yaml).toContain('PG_POOL_MAX');
+    expect(yaml).toContain('LLM_BASE_URL');
   });
 });

@@ -257,16 +257,17 @@ Authorization: Bearer <token>
 
 ### Render.com (Recommended)
 
-**Option A — Single-Service Free Tier (default `render.yaml`, ₹0/month):**
+**Option A — Single-Service Free Tier (default `render.yaml`, ₹0/month, survives past 31 Jan):**
 ```bash
 # 1. Push to GitHub
 git push origin main
 
 # 2. Render Dashboard → New → Blueprint → select showrayy28/Tomato_Live
-#    - tomato-live-api (free web service, RUN_EMBEDDED_WORKER=true, ENABLE_EVAL_HOOKS=true)
+#    - tomato-live-api (free web service, RUN_EMBEDDED_WORKER=true,
+#      ENABLE_EVAL_HOOKS=true, RATE_LIMITING_ENABLED=true)
 #      runs: npm run migrate && npm start
-#    - tomato-redis (free Redis, maxmemoryPolicy: noeviction)
-#    - tomato-db (free Postgres)
+#    - tomato-redis (free Key Value, maxmemoryPolicy: noeviction, Singapore)
+#    - DATABASE_URL (sync: false) → paste external Supabase Free Postgres Session Pooler URL
 ```
 
 **Option B — Split API + Worker (uncomment `tomato-live-worker` in `render.yaml`):**
@@ -295,7 +296,7 @@ npm start              # Run compiled API (node dist/api/server.js)
 npm run start:worker   # Run compiled worker (node dist/worker/index.js)
 npm run migrate        # Apply SQL migrations via tsx (reads src/db/migrations/*.sql)
 npm run simulator      # Run dispatch load simulator against live URL
-npm run test           # Run full Vitest suite (16 files, 130 tests)
+npm run test           # Run full Vitest suite (16 files, 131 tests)
 npm run test:watch     # Run tests in watch mode
 ```
 
@@ -303,7 +304,8 @@ npm run test:watch     # Run tests in watch mode
 
 ```bash
 # Required
-DATABASE_URL=postgresql://...        # PostgreSQL URL (auto-enables SSL on prod or sslmode=require)
+DATABASE_URL=postgresql://...        # External Supabase/Postgres URL (auto-SSL on prod or sslmode=require)
+PG_POOL_MAX=10                       # Pool cap (2..50; default 10 safe for Supabase Nano Session Pooler)
 REDIS_URL=redis://...                # Redis/rediss:// TLS URL (Upstash/Render supported)
 JWT_SECRET=minimum_32_chars          # JWT HS256 signing key (min 32 chars)
 PAYMENT_WEBHOOK_SECRET=webhook_key   # Official webhook HMAC secret (legacy WEBHOOK_SECRET also accepted)
@@ -315,7 +317,8 @@ ENABLE_EVAL_HOOKS=false              # true only on contest evaluation deploymen
 RUN_EMBEDDED_WORKER=false            # true to run BullMQ workers inside API process
 ALLOW_ADMIN_SELF_REGISTER=false      # Keep false in production
 OPENAI_API_KEY=                      # Optional; blank uses deterministic template fallback
-LLM_MODEL=gpt-4o-mini                # OpenAI model for POST /api/support/ask
+LLM_BASE_URL=https://api.openai.com/v1 # OpenAI/Groq-compatible base URL
+LLM_MODEL=gpt-4o-mini                # Model for POST /api/support/ask
 LLM_TIMEOUT_MS=30000                 # Abort timeout for LLM calls
 SURGE_ENABLED=false                  # Optional bonus flag (C19)
 BATCHING_ENABLED=false               # Optional bonus flag (C20)
@@ -366,7 +369,7 @@ npm test
 ```bash
 npm test
 # Test Files  16 passed (16)
-#      Tests  130 passed (130)
+#      Tests  131 passed (131)
 ```
 
 Covers schema constraints (`schema.test.ts`), JWT auth & RBAC (`auth.test.ts`), eval actor seeding (`eval.test.ts`), idempotent orders & 10x concurrency (`orders.test.ts`), order state machine & cancel release (`stateMachine.test.ts`), raw-body HMAC webhook & `ALREADY_PAID` rollback (`webhook.test.ts`), Redis-only GPS pings (`location.test.ts`), 3-phase outbox publisher (`outbox.test.ts`), 20x atomic dispatch (`dispatch.test.ts`), audit regressions (`auditFixes.test.ts`), accept-vs-timeout race & reconciler (`offerRace.test.ts`), double-delivery protection (`delivery.test.ts`), simulator contracts (`simulator.test.ts`), SSE tracking & ETA (`tracking.test.ts`), and grounded AI support & prompt-injection immunity (`support.test.ts`).
@@ -444,7 +447,7 @@ tomato-live/
 ## 📊 Build Status
 
 **Progress:** 18/23 commits (78.3%) — **All Mandatory Features (M1–M7) + B1 Rate Limiting Complete ✅**  
-**Tests:** 16/16 test files passing (130/130 tests)  
+**Tests:** 16/16 test files passing (131/131 tests)  
 **Last Updated:** 27 Dec 2026  
 **See:** [docs/BUILD_LOG.md](./docs/BUILD_LOG.md)
 

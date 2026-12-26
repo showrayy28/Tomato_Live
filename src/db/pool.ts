@@ -10,7 +10,7 @@ const useSsl =
 // Create PostgreSQL connection pool
 export const pool = new Pool({
   connectionString: config.DATABASE_URL,
-  max: 20, // Maximum number of clients in the pool
+  max: config.PG_POOL_MAX, // Tunable (default 10) for Supabase Free Session Pooler safety
   idleTimeoutMillis: 30000, // Close idle clients after 30s
   connectionTimeoutMillis: 2000, // Fail fast if connection takes > 2s
   ssl: useSsl

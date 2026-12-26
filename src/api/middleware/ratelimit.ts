@@ -13,15 +13,15 @@ export interface RateLimitRule {
 }
 
 /**
- * Simulator-safe sliding-window defaults (comfortably above 100-rider / 300-order load).
- * - orders: 60 req/min per customer (~20x simulator per-customer rate)
- * - location: 60 req/min per rider (5s ping = 12/min, 5x headroom)
+ * Simulator-safe sliding-window defaults (comfortably above single-IP burst runs).
+ * - orders: 120 req/min per customer
+ * - location: 120 req/min per rider (5s ping = 12/min, 10x headroom)
  * - support: 30 req/min per user
  * - auth: 300 req/min per IP (allows 120-actor simulator login burst from one IP)
  */
 export const RATE_LIMIT_CONFIGS = {
-  orders: { limit: 60, windowMs: 60_000 },
-  location: { limit: 60, windowMs: 60_000 },
+  orders: { limit: 120, windowMs: 60_000 },
+  location: { limit: 120, windowMs: 60_000 },
   support: { limit: 30, windowMs: 60_000 },
   auth: { limit: 300, windowMs: 60_000 },
 } as const satisfies Record<string, RateLimitRule>;

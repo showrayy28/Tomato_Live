@@ -213,10 +213,10 @@ describe('C18: Redis Lua Sliding-Window Rate Limiting', () => {
   });
 
   it('sets simulator-safe limits above 100-rider/300-order load and documents 429 in OpenAPI', () => {
-    expect(RATE_LIMIT_CONFIGS.orders.limit).toBeGreaterThanOrEqual(60);
-    expect(RATE_LIMIT_CONFIGS.location.limit).toBeGreaterThanOrEqual(60);
-    expect(RATE_LIMIT_CONFIGS.support.limit).toBeGreaterThanOrEqual(30);
-    expect(RATE_LIMIT_CONFIGS.auth.limit).toBeGreaterThanOrEqual(300);
+    expect(RATE_LIMIT_CONFIGS.orders.limit).toBe(120);
+    expect(RATE_LIMIT_CONFIGS.location.limit).toBe(120);
+    expect(RATE_LIMIT_CONFIGS.support.limit).toBe(30);
+    expect(RATE_LIMIT_CONFIGS.auth.limit).toBe(300);
 
     expect(openApiSpec.paths['/api/orders'].post.responses).toHaveProperty('429');
     expect(openApiSpec.paths['/api/riders/{id}/location'].post.responses).toHaveProperty('429');
