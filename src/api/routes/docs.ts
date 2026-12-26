@@ -230,6 +230,60 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/eval/actors': {
+      post: {
+        tags: ['Evaluator'],
+        summary: 'Seed evaluator test actors (flag-gated)',
+        description:
+          'Idempotently seeds customers, restaurants, and riders in one SQL transaction and writes rider GEO/heartbeat keys to Redis. Returns 404 when ENABLE_EVAL_HOOKS is false.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/SeedActorsRequest'
+              }
+            }
+          }
+        },
+        responses: {
+          '201': {
+            description: 'Actors seeded or returned idempotently',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/SeedActorsResponse'
+                }
+              }
+            }
+          },
+          '400': {
+            description: 'Validation failed',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '404': {
+            description: 'Evaluator hooks disabled',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '409': {
+            description: 'Email already registered with a different role',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
     }
   },
   components: {
@@ -282,6 +336,86 @@ export const openApiSpec = {
           user: { $ref: '#/components/schemas/User' }
         },
         required: ['token', 'user']
+      },
+      SeededActor: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          email: { type: 'string', format: 'email' }
+        },
+        required: ['id', 'email']
+      },
+      SeedActorsRequest: {
+        type: 'object',
+        properties: {
+          near: {
+            type: 'object',
+            properties: {
+              lat: { type: 'number', minimum: -90, maximum: 90, example: 12.9716 },
+              lng: { type: 'number', minimum: -180, maximum: 180, example: 77.5946 }
+            },
+            required: ['lat', 'lng']
+          },
+          customers: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                email: { type: 'string', format: 'email' },
+                password: { type: 'string', minLength: 1, maxLength: 72 },
+                name: { type: 'string' }
+              },
+              required: ['email']
+            }
+          },
+          restaurants: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                email: { type: 'string', format: 'email' },
+                password: { type: 'string', minLength: 1, maxLength: 72 },
+                name: { type: 'string' },
+                lat: { type: 'number', minimum: -90, maximum: 90 },
+                lng: { type: 'number', minimum: -180, maximum: 180 }
+              },
+              required: ['email']
+            }
+          },
+          riders: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                email: { type: 'string', format: 'email' },
+                password: { type: 'string', minLength: 1, maxLength: 72 },
+                name: { type: 'string' },
+                lat: { type: 'number', minimum: -90, maximum: 90 },
+                lng: { type: 'number', minimum: -180, maximum: 180 },
+                capacity: { type: 'integer', minimum: 1, maximum: 10, default: 1 }
+              },
+              required: ['email']
+            }
+          }
+        }
+      },
+      SeedActorsResponse: {
+        type: 'object',
+        properties: {
+          customers: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/SeededActor' }
+          },
+          restaurants: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/SeededActor' }
+          },
+          riders: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/SeededActor' }
+          }
+        },
+        required: ['customers', 'restaurants', 'riders']
       },
       Error: {
         type: 'object',

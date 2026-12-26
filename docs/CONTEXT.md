@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 2.1  
-**Last Updated:** 26 December 2026 (C05 Complete)  
+**Version:** 2.2  
+**Last Updated:** 26 December 2026 (C06 Complete)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -409,11 +409,12 @@ Why snapshot-first?
 
 ### 4.4 Security (Basic)
 
-**Implemented (as of C05):**
+**Implemented (as of C06):**
 - JWT authentication (`HS256`, 2h expiry, `{ sub, role }`) via `src/utils/jwt.ts`
 - Role-based access control (`customer`, `restaurant`, `rider`, `admin`) via `authenticate` / `requireAuth` and `requireRole` in `src/api/middleware/auth.ts`
 - Password hashing with `bcryptjs` (cost factor 10, 72-byte max) via `src/utils/crypto.ts`; `password_hash` never returned or logged
 - Auth routes (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`) in `src/api/routes/auth.ts` with Zod v4 validation and uniform error envelopes
+- Evaluator actor seeding hook (`POST /api/eval/actors`) in `src/modules/eval/service.ts` + `src/api/routes/eval.ts`: flag-gated by strict `envBoolean` `ENABLE_EVAL_HOOKS` (`404` when disabled), atomic SQL upsert before Redis `GEOADD` (lng-first) + `EX 60` heartbeat + `EX 90` location hash, shared `ioredis` client in `src/redis/client.ts`
 - Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
 - Secrets validated at startup from environment variables (`src/config.ts`)
 
