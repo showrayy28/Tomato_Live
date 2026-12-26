@@ -975,7 +975,7 @@ docs/CONTEXT.md
 
 #### C16: Real-Time SSE Tracking & ETA ✅
 - **Branch:** `feat/tracking`
-- **Commit:** Pending merge to `main`
+- **Commit:** `72d2553` → merged to `main` as `7e155ef`
 - **Time:** 1.25 hours
 - **Completed:** 26 Dec 2026, 21:36 IST
 
@@ -1023,28 +1023,81 @@ docs/CONTEXT.md
 
 ---
 
-## 🚧 Current Status
+#### C17: AI Support Assistant & Pre-Deploy Production Audit Fixes ✅
+- **Branch:** `feat/support`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.75 hours
+- **Completed:** 26 Dec 2026, 21:40 IST
 
-**Last Completed:** C16 - Real-Time SSE Tracking & ETA  
-**Current Progress:** 16/23 commits (69.6%)  
-**Time Spent:** ~17 hours  
-**Time Remaining:** ~9 hours
+**What was built (C17 — M7 Complete!):**
+- Created `src/modules/support/tools.ts`
+  - `assertOrderSupportAccess(orderId, actor)` (owner or admin; uniform `404 ORDER_NOT_FOUND` for others)
+  - Real DB/Redis tools: `getOrderStatus`, `getOrderTimeline`, `getLatestRiderLocation` (`null` if missing/stale >90s), `classifyDelayFromFacts` / `classifyDelay` (exact 6-category priority order: `PAYMENT_PENDING`, `RIDER_NOT_ASSIGNED`, `RESTAURANT_PREPARATION_DELAY`, `RIDER_LOCATION_STALE`, `TRAVEL_ETA_EXCEEDED`, `UNKNOWN`), and `listActiveOrderDelays`
+- Created `src/modules/support/service.ts`
+  - Zod v4 `SupportAskSchema` (`order_id` UUID, trimmed `question`)
+  - Native `fetch` OpenAI Chat Completions tool-calling loop capped at `MAX_TOOL_ROUNDS = 3` with `AbortSignal.timeout(config.LLM_TIMEOUT_MS)` (zero extra SDK dependency)
+  - **Prompt-injection defense:** `executeBoundTool()` binds request `order_id` server-side and **completely ignores** any `order_id` passed by the LLM in tool arguments
+  - Deterministic template fallback when `OPENAI_API_KEY` is missing/blank or LLM returns error/timeout
+- Created `src/api/routes/support.ts` (verbatim `POST /api/support/ask`, 5th/5th evaluator endpoint!) and `src/api/routes/ops.ts` (admin-only `GET /api/ops/delays`), mounted in `src/api/app.ts`
+- Updated `src/api/routes/docs.ts` with `/api/support/ask`, `/api/ops/delays`, and schemas (`DelayCategory`, `SupportAskRequest`, `SupportAskResponse`, `OpsDelayItem`, `OpsDelaysResponse`)
+- Created `tests/support.test.ts` (7 tests covering all 6 delay classifications, auth/RBAC/validation/cross-customer `404`, missing/blank key fallback, **LLM prompt-injection foreign `order_id` ignored**, HTTP/timeout fallback, `GET /api/ops/delays`, and OpenAPI spec)
 
-**Deployment Status:** ⏳ Awaiting manual Render.com setup
+**Pre-Deploy Production Fixes Included:**
+- `package.json` — added `"start": "node dist/api/server.js"` and `"start:worker": "node dist/worker/index.js"`
+- `render.yaml` — moved `npm run migrate` from `buildCommand` to `startCommand` (`npm run migrate && npm start`), switched worker start to `npm run start:worker`, documented `RUN_EMBEDDED_WORKER=true` single-service free-tier mode and optional `OPENAI_API_KEY`
+- `src/db/pool.ts` — auto-enables SSL when `NODE_ENV === 'production'` OR `DATABASE_URL` includes `sslmode=require` (Render/Neon safe)
+- `src/api/server.ts` — added 10s `unref()` graceful shutdown safety timeout so hung sockets never block container exit
+- `README.md` — refreshed to accurate status (**17/23**, **15/15 test files / 120/120 tests**), fixed `./docs/DEPLOYMENT.md` link, documented all env vars, scripts, single-service + split deploy options, and all 5 verbatim evaluator endpoints
 
-**Next Up:** C17 - AI Support Assistant (1.75 hours)
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **15/15 test files passed, 120/120 tests passed** (`Duration 13.16s`)
+- ✅ Zero TypeScript `any` types across `src/`, `scripts/`, and `tests/`
+- ✅ Zero tracked `.env` or `*.pdf`; zero hardcoded secrets; all 5/5 verbatim evaluator endpoints live
+
+**Files Created:**
+```
+src/modules/support/tools.ts
+src/modules/support/service.ts
+src/api/routes/support.ts
+src/api/routes/ops.ts
+tests/support.test.ts
+```
+
+**Files Modified:**
+```
+src/api/app.ts
+src/api/routes/docs.ts
+src/db/pool.ts
+src/api/server.ts
+package.json
+render.yaml
+README.md
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
 
 ---
 
-## 📋 Next Steps (C17)
+## 🚧 Current Status
 
-**Branch:** `feat/support`  
-**Estimated Time:** 1.75 hours
+**Last Completed:** C17 - AI Support Assistant & Pre-Deploy Audit Fixes (**All Mandatory M1–M7 Complete! 🎉**)  
+**Current Progress:** 17/23 commits (73.9%)  
+**Time Spent:** ~18.75 hours  
+**Time Remaining:** ~7.25 hours (optional bonuses + docs/release)
 
-**To Build:**
-1. Create `src/modules/support/tools.ts` (real DB/Redis tools with server-bound `orderId` ownership check + deterministic `classifyDelay()` enum)
-2. Create `src/modules/support/service.ts` (OpenAI function-calling loop capped at 3 rounds + timeout, plus deterministic template fallback when API key missing or LLM fails)
-3. Add verbatim `POST /api/support/ask` in `src/api/routes/support.ts`, mount in `src/api/app.ts`, update Swagger `/docs`, and add `tests/support.test.ts`
+**Deployment Status:** ⏳ Ready for Render.com deploy (single-service free-tier or split API+worker)
+
+**Next Up:** Optional C18 (Rate Limiting) or C21 (ARCHITECTURE.md + AI_USAGE.md) → C23 Release!
+
+---
+
+## 📋 Next Steps (Remaining Optional / Release)
+
+- **C18–C20 (Optional Bonuses):** Rate limiting (`RATE_LIMITING_ENABLED`), Surge (`SURGE_ENABLED`), Batching (`BATCHING_ENABLED`)
+- **C21 (Docs):** `ARCHITECTURE.md` (walkthrough Q&A) + `AI_USAGE.md`
+- **C22 (Optional):** `web/index.html` demo console
+- **C23 (Release):** Live Render smoke tests (`/health`, `/ready`, `/docs`), run `npm run simulator` for real `simulator-output.txt`, tag `v1.0.0`
 
 ---
 
@@ -1073,10 +1126,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 16 | 🟢 On Track |
-| Time | 26h | 17h | 🟢 Ahead |
-| Phase | 4 of 5 | 4 (67%) | 🟢 Good |
-| Tests Passing | All | 113/113 | 🟢 Green |
+| Commits | 23 | 17 | 🟢 On Track |
+| Time | 26h | 18.75h | 🟢 Ahead |
+| Phase | 4 of 5 | 4 (100% ✅) | 🟢 Good |
+| Tests Passing | All | 120/120 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1482,8 +1535,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:36 IST  
-**Next Build Session:** C17 - AI Support Assistant (Phase 4)
+**Last Updated:** 26 Dec 2026, 21:40 IST  
+**Next Build Session:** C18 (Optional Rate Limiting) / C21 (ARCHITECTURE.md & AI_USAGE.md) / C23 (Release & Deploy)
 
 ---
 

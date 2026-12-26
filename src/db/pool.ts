@@ -3,14 +3,18 @@ import { config } from '../config.js';
 
 const { Pool } = pg;
 
+const useSsl =
+  config.NODE_ENV === 'production' ||
+  /sslmode=require/i.test(config.DATABASE_URL);
+
 // Create PostgreSQL connection pool
 export const pool = new Pool({
   connectionString: config.DATABASE_URL,
   max: 20, // Maximum number of clients in the pool
   idleTimeoutMillis: 30000, // Close idle clients after 30s
   connectionTimeoutMillis: 2000, // Fail fast if connection takes > 2s
-  ssl: config.NODE_ENV === 'production' 
-    ? { rejectUnauthorized: false } // Required for many cloud providers
+  ssl: useSsl
+    ? { rejectUnauthorized: false } // Required for managed cloud Postgres (Render/Neon)
     : undefined
 });
 

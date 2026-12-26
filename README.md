@@ -9,7 +9,7 @@
 
 > **Contest Submission:** Food Delivery Dispatch System Challenge  
 > **Submission Deadline:** 27 December 2026, 11:59 PM IST  
-> **Live Demo:** [Coming in C04 deployment]
+> **API Docs:** `/docs` (Swagger UI, public)
 
 ---
 
@@ -31,14 +31,21 @@
 
 ## ✨ Features
 
-### Core Features (Mandatory)
-- ✅ **Idempotent Order Creation**: Duplicate requests create one order, changed payload returns 409
-- ✅ **State Machine**: Order transitions with payment verification and actor authorization
-- ✅ **Real-time Dispatch**: Atomic offer creation preventing duplicate assignments
-- ✅ **Location Tracking**: Redis GEO-based rider positioning with TTL-based availability
-- ✅ **Live Tracking**: Server-Sent Events for real-time order status and ETA updates
-- ✅ **Payment Verification**: HMAC-SHA256 webhook signature validation with replay prevention
-- ✅ **AI Support**: LLM-powered customer support with server-side tool calling
+### Core Features (Mandatory — M1–M7 Complete ✅)
+- ✅ **Auth & RBAC (M1)**: JWT (`HS256`, 2h expiry), 4 roles (`customer`, `restaurant`, `rider`, `admin`), prod admin self-registration guard
+- ✅ **Idempotent Orders & State Machine (M2)**: SHA-256 canonical fingerprint, `PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED` (+ `CANCELLED` resource release), single-decrement delivery release
+- ✅ **Hot/Cold Location Tracking (M3)**: Redis `GEOADD` (lng-first) + `EX 60` heartbeat + `EX 90` location cache (**zero SQL reads/writes on 5s pings**)
+- ✅ **Async Dispatch & Offer Lifecycle (M4)**: 3-phase outbox publisher, BullMQ `dispatch`/`timeout` queues, atomic `orders → offers → riders` locking with `clock_timestamp()`, 5s reconciler
+- ✅ **Live SSE Tracking & ETA (M5)**: `GET /api/orders/:id/track` (`text/event-stream`), immediate `snapshot`, 15s `: keepalive`, 2-leg/1-leg Haversine ETA
+- ✅ **Signed Payment Webhooks (M6)**: Raw UTF-8 HMAC-SHA256 + `crypto.timingSafeEqual` + 300s replay window + `event_id` dedup + terminal `SUCCEEDED` guard
+- ✅ **AI Support & Ops Delays (M7)**: `POST /api/support/ask` with server-bound DB/Redis tool calling (max 3 rounds + timeout + deterministic fallback) and `GET /api/ops/delays` (admin)
+
+### Evaluator Endpoints (Verbatim)
+- `POST /api/eval/actors` (gated by `ENABLE_EVAL_HOOKS=true`)
+- `GET /api/riders/:id/offers` (`{ offers: [{ offer_id, order_id }] }`)
+- `POST /api/payments/webhook` (raw body `X-Signature: t=<unix>,v1=<hex>`)
+- `GET /api/orders/:id/track` (`text/event-stream`)
+- `POST /api/support/ask` (`{ answer, category, evidence }`)
 
 ### Bonus Features (Optional)
 - 🔄 **Rate Limiting**: Redis Lua-based sliding window (behind feature flag)
@@ -250,23 +257,30 @@ Authorization: Bearer <token>
 
 ### Render.com (Recommended)
 
+**Option A — Split API + Worker (default `render.yaml`):**
 ```bash
 # 1. Push to GitHub
 git push origin main
 
-# 2. Connect to Render
-# - Go to https://dashboard.render.com
-# - New → Blueprint
-# - Select repository: showrayy28/Tomato_Live
-# - Render auto-detects render.yaml
-
-# 3. Deploy
-# - Click "Apply"
-# - Wait 5-10 minutes
-# - Access: https://tomato-live-api.onrender.com
+# 2. Render Dashboard → New → Blueprint → select showrayy28/Tomato_Live
+#    - tomato-live-api (free web service, runs: npm run migrate && npm start)
+#    - tomato-live-worker (starter $7/mo always-on worker, runs: npm run start:worker)
+#    - tomato-redis (free Redis, maxmemoryPolicy: noeviction)
+#    - tomato-db (free Postgres)
+#    Note: copy JWT_SECRET and WEBHOOK_SECRET from tomato-live-api to tomato-live-worker!
 ```
 
-**See [DEPLOYMENT.md](./DEPLOYMENT.md) for detailed instructions.**
+**Option B — Single-Service Free Tier (`RUN_EMBEDDED_WORKER=true`):**
+- Set `RUN_EMBEDDED_WORKER=true` on `tomato-live-api` (runs Express + outbox publisher + dispatch worker + timeout worker + reconciler inside one process with graceful `SIGTERM`/`SIGINT` shutdown) and omit `tomato-live-worker`.
+
+**Production build & start commands:**
+```bash
+npm install && npm run build
+npm run migrate && npm start          # API (set RUN_EMBEDDED_WORKER=true for single process)
+npm run start:worker                  # Separate worker process (when RUN_EMBEDDED_WORKER=false)
+```
+
+**See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) for detailed instructions.**
 
 ---
 
@@ -275,30 +289,44 @@ git push origin main
 ### Project Scripts
 
 ```bash
-npm run dev:api        # Start API server with hot reload
-npm run dev:worker     # Start worker with hot reload
+npm run dev:api        # Start API server with hot reload (tsx watch)
+npm run dev:worker     # Start worker with hot reload (tsx watch)
 npm run build          # Compile TypeScript to dist/
-npm run test           # Run all tests
+npm start              # Run compiled API (node dist/api/server.js)
+npm run start:worker   # Run compiled worker (node dist/worker/index.js)
+npm run migrate        # Apply SQL migrations via tsx (reads src/db/migrations/*.sql)
+npm run simulator      # Run dispatch load simulator against live URL
+npm run test           # Run full Vitest suite (15 files, 120 tests)
 npm run test:watch     # Run tests in watch mode
-npm run migrate        # Apply database migrations
 ```
 
 ### Environment Variables
 
 ```bash
 # Required
-DATABASE_URL=postgresql://...     # PostgreSQL connection string
-REDIS_URL=redis://...             # Redis connection string
-JWT_SECRET=minimum_32_chars       # JWT signing key
-WEBHOOK_SECRET=webhook_key        # Payment webhook verification
+DATABASE_URL=postgresql://...        # PostgreSQL URL (auto-enables SSL on prod or sslmode=require)
+REDIS_URL=redis://...                # Redis/rediss:// TLS URL (Upstash/Render supported)
+JWT_SECRET=minimum_32_chars          # JWT HS256 signing key (min 32 chars)
+WEBHOOK_SECRET=webhook_key           # Payment webhook HMAC-SHA256 secret
 
-# Optional
-NODE_ENV=development              # Environment (development/production)
-PORT=3000                         # API server port
-ENABLE_EVAL_HOOKS=false           # Contest evaluator hooks
-SURGE_ENABLED=false               # Surge pricing feature
-BATCHING_ENABLED=false            # Order batching feature
-RATE_LIMITING_ENABLED=false       # Rate limiting feature
+# Runtime & Security Flags (Optional)
+NODE_ENV=development                 # development | production | test
+PORT=3000                            # API server port
+ENABLE_EVAL_HOOKS=false              # true only on contest evaluation deployment
+RUN_EMBEDDED_WORKER=false            # true to run BullMQ workers inside API process
+ALLOW_ADMIN_SELF_REGISTER=false      # Keep false in production
+OPENAI_API_KEY=                      # Optional; blank uses deterministic template fallback
+LLM_MODEL=gpt-4o-mini                # OpenAI model for POST /api/support/ask
+LLM_TIMEOUT_MS=30000                 # Abort timeout for LLM calls
+SURGE_ENABLED=false                  # Optional bonus flag (C19)
+BATCHING_ENABLED=false               # Optional bonus flag (C20)
+RATE_LIMITING_ENABLED=false          # Optional bonus flag (C18)
+```
+
+### Simulator Evidence Run (Live Deployment)
+
+```bash
+npm run simulator -- --base-url https://tomato-live-api.onrender.com --riders 100 --orders 300 --duration 120 > simulator-output.txt
 ```
 
 ### Database Management
@@ -338,35 +366,13 @@ npm test
 
 ```bash
 npm test
+# Test Files  15 passed (15)
+#      Tests  120 passed (120)
 ```
 
-**Schema Design Tests (8/8 passing):**
-- ✅ Rider capacity constraint enforcement
-- ✅ Unique assignment constraint
-- ✅ Partial unique index on pending offers
-- ✅ Idempotency keys composite primary key
-- ✅ Payment events replay prevention
-- ✅ All 13 tables present
-- ✅ Critical indexes defined
+Covers schema constraints (`schema.test.ts`), JWT auth & RBAC (`auth.test.ts`), eval actor seeding (`eval.test.ts`), idempotent orders & 10x concurrency (`orders.test.ts`), order state machine & cancel release (`stateMachine.test.ts`), raw-body HMAC webhook & `ALREADY_PAID` rollback (`webhook.test.ts`), Redis-only GPS pings (`location.test.ts`), 3-phase outbox publisher (`outbox.test.ts`), 20x atomic dispatch (`dispatch.test.ts`), audit regressions (`auditFixes.test.ts`), accept-vs-timeout race & reconciler (`offerRace.test.ts`), double-delivery protection (`delivery.test.ts`), simulator contracts (`simulator.test.ts`), SSE tracking & ETA (`tracking.test.ts`), and grounded AI support & prompt-injection immunity (`support.test.ts`).
 
-**Integration Tests:** Coming in C07-C13 (require database)
-
-### Test Structure
-
-```
-tests/
-├── schema.test.ts              # Schema design verification
-├── database/                   # Database constraint tests (TODO)
-│   ├── constraints.test.ts
-│   ├── transactions.test.ts
-│   └── migrations.test.ts
-├── api/                        # API endpoint tests (TODO)
-│   ├── orders.test.ts
-│   ├── riders.test.ts
-│   └── auth.test.ts
-└── simulator/                  # Load tests (TODO - C15)
-    └── dispatch.test.ts
-```
+**Note:** Local machine lacks Docker/Postgres/Redis (`DEV-001`), so DB/Redis integration tests use faithful serialized rollback-capable mocks; run `npm run migrate` and `npm run simulator` against your live managed DB/Redis after deploy.
 
 ---
 
@@ -438,7 +444,8 @@ tomato-live/
 
 ## 📊 Build Status
 
-**Progress:** 3/23 commits (13%)  
+**Progress:** 17/23 commits (73.9%) — **All Mandatory Features (M1–M7) Complete ✅**  
+**Tests:** 15/15 test files passing (120/120 tests)  
 **Last Updated:** 26 Dec 2026  
 **See:** [docs/BUILD_LOG.md](./docs/BUILD_LOG.md)
 

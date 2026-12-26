@@ -8,8 +8,9 @@ services:
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm install && npm run build && npm run migrate
-    startCommand: node dist/api/server.js
+    buildCommand: npm install && npm run build
+    # Runs idempotent migrations at boot via tsx (reads src/db/migrations/*.sql) then starts API
+    startCommand: npm run migrate && npm start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -31,6 +32,7 @@ services:
         generateValue: true
       - key: ENABLE_EVAL_HOOKS
         value: true
+      # Set to true (and omit the paid worker service) to run API + workers in one free-tier process
       - key: RUN_EMBEDDED_WORKER
         value: false
       - key: ALLOW_ADMIN_SELF_REGISTER
@@ -41,6 +43,11 @@ services:
         value: false
       - key: RATE_LIMITING_ENABLED
         value: false
+      # Optional: leave blank to use deterministic template fallback for POST /api/support/ask
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: gpt-4o-mini
     autoDeploy: true
 
   # Worker Service (Background jobs)
@@ -50,7 +57,7 @@ services:
     region: singapore
     plan: starter  # Note: Free tier doesn't support workers, using starter ($7/month)
     buildCommand: npm install && npm run build
-    startCommand: node dist/worker/index.js
+    startCommand: npm run start:worker
     envVars:
       - key: NODE_ENV
         value: production
