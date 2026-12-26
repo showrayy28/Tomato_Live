@@ -934,7 +934,7 @@ docs/CONTEXT.md
 
 #### C15: Dispatch Simulator ✅
 - **Branch:** `feat/simulator`
-- **Commit:** Pending merge to `main`
+- **Commit:** `84dbcb3` → merged to `main` as `37ac61c`
 - **Time:** 1.25 hours
 - **Completed:** 26 Dec 2026, 21:29 IST
 
@@ -973,29 +973,78 @@ docs/CONTEXT.md
 
 ---
 
-## 🚧 Current Status
+#### C16: Real-Time SSE Tracking & ETA ✅
+- **Branch:** `feat/tracking`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.25 hours
+- **Completed:** 26 Dec 2026, 21:36 IST
 
-**Last Completed:** C15 - Dispatch Simulator  
-**Current Progress:** 15/23 commits (65.2%)  
-**Time Spent:** ~15.75 hours  
-**Time Remaining:** ~10.25 hours
+**What was built:**
+- Extended `src/redis/keys.ts` with `LOCATION_MAX_AGE_MS`, `riderActiveOrdersKey(riderId)`, and `orderEventsChannel(orderId)`
+- Created `src/utils/haversine.ts` (`haversineKm`) and `src/modules/tracking/eta.ts` (`calculateEta` at 20 km/h: 2-leg pre-pickup vs 1-leg post-pickup, `is_approximate: true`, `null` when missing/stale >90s/terminal)
+- Created `src/modules/tracking/publisher.ts` (best-effort `publishOrderEvent`, `cacheRiderActiveOrder`, `removeRiderActiveOrder`, `getRiderActiveOrders` — transient Pub/Sub failures never break committed SQL/GPS paths)
+- Created `src/modules/tracking/sse.ts` (`loadTrackingSnapshot`, `streamOrderUpdates`: participant ownership check returning JSON `404` before SSE headers, `text/event-stream` + `Cache-Control: no-cache` + `X-Accel-Buffering: no`, dedicated `createSubscriber()` subscribed before immediate `snapshot` event, 15s `: keepalive\n\n`, deterministic cleanup on disconnect)
+- Created `src/api/routes/tracking.ts` (verbatim `GET /api/orders/:id/track`) and mounted in `src/api/app.ts`
+- Wired hot/cold tracking updates: `src/modules/riders/location.ts` fans out `location` + `eta` strictly from Redis cache (**zero Postgres reads/writes on 5s GPS pings**); `src/modules/offers/service.ts` and `src/modules/orders/service.ts` sync Redis active-order cache and publish `status` strictly after SQL commit
+- Documented `GET /api/orders/{id}/track`, `TrackingEta`, and `TrackingSnapshotEvent` in `src/api/routes/docs.ts`
+- Created `tests/tracking.test.ts` (6 tests) and aligned Redis/publisher mocks in `tests/{location,stateMachine,delivery,offerRace}.test.ts`
 
-**Deployment Status:** ⏳ Awaiting manual Render.com setup
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 13/13 existing suites passed (**107/107**) + `tests/tracking.test.ts` fixed (`await vi.hoisted` + microtask flush) and re-verified **6/6 passed** → **14/14 test files green (113/113 tests)**
+- ✅ Zero TypeScript `any` types across `src/`, `scripts/`, and `tests/`
+- ⚠️ Live Redis Pub/Sub SSE smoke test pending Redis availability (DEV-001)
 
-**Next Up:** C16 - Real-Time SSE Tracking & ETA (1.25 hours)
+**Files Created:**
+```
+src/utils/haversine.ts
+src/modules/tracking/eta.ts
+src/modules/tracking/publisher.ts
+src/modules/tracking/sse.ts
+src/api/routes/tracking.ts
+tests/tracking.test.ts
+```
+
+**Files Modified:**
+```
+src/redis/keys.ts
+src/api/app.ts
+src/api/routes/docs.ts
+src/modules/riders/location.ts
+src/modules/orders/service.ts
+src/modules/offers/service.ts
+tests/location.test.ts
+tests/stateMachine.test.ts
+tests/delivery.test.ts
+tests/offerRace.test.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
 
 ---
 
-## 📋 Next Steps (C16)
+## 🚧 Current Status
 
-**Branch:** `feat/tracking`  
-**Estimated Time:** 1.25 hours
+**Last Completed:** C16 - Real-Time SSE Tracking & ETA  
+**Current Progress:** 16/23 commits (69.6%)  
+**Time Spent:** ~17 hours  
+**Time Remaining:** ~9 hours
+
+**Deployment Status:** ⏳ Awaiting manual Render.com setup
+
+**Next Up:** C17 - AI Support Assistant (1.75 hours)
+
+---
+
+## 📋 Next Steps (C17)
+
+**Branch:** `feat/support`  
+**Estimated Time:** 1.75 hours
 
 **To Build:**
-1. Create `src/modules/tracking/eta.ts` (Haversine distance / 20 km/h, 2-leg pre-pickup vs 1-leg post-pickup, `is_approximate: true`, `null` when location expired)
-2. Create `src/modules/tracking/publisher.ts` (Redis Pub/Sub `order:{id}:events`) and `src/modules/tracking/sse.ts` (`text/event-stream`, immediate `snapshot`, 15s `: keepalive\n\n`, dedicated `createSubscriber()` cleaned up on disconnect)
-3. Wire publishing into order status transitions & rider GPS pings, add verbatim `GET /api/orders/:id/track` + OpenAPI `/docs`
-4. Add `tests/tracking.test.ts`
+1. Create `src/modules/support/tools.ts` (real DB/Redis tools with server-bound `orderId` ownership check + deterministic `classifyDelay()` enum)
+2. Create `src/modules/support/service.ts` (OpenAI function-calling loop capped at 3 rounds + timeout, plus deterministic template fallback when API key missing or LLM fails)
+3. Add verbatim `POST /api/support/ask` in `src/api/routes/support.ts`, mount in `src/api/app.ts`, update Swagger `/docs`, and add `tests/support.test.ts`
 
 ---
 
@@ -1024,10 +1073,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 15 | 🟢 On Track |
-| Time | 26h | 15.75h | 🟢 Ahead |
-| Phase | 4 of 5 | 4 (33%) | 🟢 Good |
-| Tests Passing | All | 107/107 | 🟢 Green |
+| Commits | 23 | 16 | 🟢 On Track |
+| Time | 26h | 17h | 🟢 Ahead |
+| Phase | 4 of 5 | 4 (67%) | 🟢 Good |
+| Tests Passing | All | 113/113 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1433,8 +1482,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:29 IST  
-**Next Build Session:** C16 - Real-Time SSE Tracking & ETA (Phase 4)
+**Last Updated:** 26 Dec 2026, 21:36 IST  
+**Next Build Session:** C17 - AI Support Assistant (Phase 4)
 
 ---
 

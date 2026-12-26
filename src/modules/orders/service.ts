@@ -2,6 +2,11 @@ import { withTx } from '../../db/transaction.js';
 import { AppError } from '../../errors.js';
 import { hashRequest } from '../../utils/crypto.js';
 import { TokenPayload } from '../../utils/jwt.js';
+import {
+  cacheRiderActiveOrder,
+  publishOrderEvent,
+  removeRiderActiveOrder,
+} from '../tracking/publisher.js';
 import { OrderRepository, OrderRow, orderRepository } from './repository.js';
 import {
   requiresSucceededPayment,
@@ -283,7 +288,7 @@ export class OrderService {
     const orderId = OrderIdParamSchema.parse(rawOrderId);
     const input = TransitionOrderStatusSchema.parse(rawBody);
 
-    return withTx(async (client) => {
+    const result = await withTx(async (client) => {
       const order = await this.repo.lockById(orderId, client);
 
       if (!order || !isOrderParticipant(order, actor)) {
@@ -408,8 +413,38 @@ export class OrderService {
       return {
         id: orderId,
         status: input.status,
+        assignedRiderId: order.assigned_rider_id,
+        restaurantId: order.restaurant_id,
+        deliveryLat: Number(order.delivery_lat),
+        deliveryLng: Number(order.delivery_lng),
       };
     });
+
+    // Best-effort post-commit tracking cache sync & Redis Pub/Sub publish (outside SQL tx)
+    if (result.assignedRiderId) {
+      if (result.status === 'DELIVERED' || result.status === 'CANCELLED') {
+        await removeRiderActiveOrder(result.assignedRiderId, orderId);
+      } else if (result.status === 'PICKED_UP') {
+        await cacheRiderActiveOrder(result.assignedRiderId, {
+          order_id: orderId,
+          status: result.status,
+          restaurant_lat: result.deliveryLat,
+          restaurant_lng: result.deliveryLng,
+          delivery_lat: result.deliveryLat,
+          delivery_lng: result.deliveryLng,
+        });
+      }
+    }
+
+    await publishOrderEvent(orderId, 'status', {
+      status: result.status,
+      timestamp: Date.now(),
+    });
+
+    return {
+      id: result.id,
+      status: result.status,
+    };
   }
 }
 

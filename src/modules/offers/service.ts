@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { pool } from '../../db/pool.js';
 import { withTx } from '../../db/transaction.js';
 import { AppError } from '../../errors.js';
+import { cacheRiderActiveOrder, publishOrderEvent } from '../tracking/publisher.js';
 
 export const OfferIdParamSchema = z.string().uuid('Offer id must be a valid UUID');
 
@@ -105,7 +106,7 @@ export async function acceptOffer(
   riderId: string
 ): Promise<AcceptOfferResult> {
   try {
-    return await withTx(async (client) => {
+    const accepted = await withTx(async (client) => {
       // 1. Resolve order_id without locking so we acquire locks in canonical order
       const lookup = await client.query<OfferOrderIdRow>(
         `SELECT order_id FROM offers WHERE id = $1`,
@@ -211,6 +212,44 @@ export async function acceptOffer(
         order_id: orderId,
       };
     });
+
+    // Best-effort post-commit tracking cache & Pub/Sub update (outside SQL lock)
+    try {
+      const coords = await pool.query<{
+        status: string;
+        delivery_lat: number | string;
+        delivery_lng: number | string;
+        restaurant_lat: number | string;
+        restaurant_lng: number | string;
+      }>(
+        `SELECT o.status, o.delivery_lat, o.delivery_lng,
+                r.lat AS restaurant_lat, r.lng AS restaurant_lng
+         FROM orders o
+         JOIN restaurants r ON r.id = o.restaurant_id
+         WHERE o.id = $1`,
+        [accepted.order_id]
+      );
+      const row = coords.rows[0];
+      if (row) {
+        await cacheRiderActiveOrder(riderId, {
+          order_id: accepted.order_id,
+          status: row.status,
+          restaurant_lat: Number(row.restaurant_lat),
+          restaurant_lng: Number(row.restaurant_lng),
+          delivery_lat: Number(row.delivery_lat),
+          delivery_lng: Number(row.delivery_lng),
+        });
+      }
+      await publishOrderEvent(accepted.order_id, 'status', {
+        status: 'ASSIGNED',
+        assigned_rider_id: riderId,
+        timestamp: Date.now(),
+      });
+    } catch {
+      // Never fail committed assignment on transient tracking side-effect error
+    }
+
+    return accepted;
   } catch (error: unknown) {
     const code = getPgErrorCode(error);
     if (code === '23505') {

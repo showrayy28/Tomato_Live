@@ -498,6 +498,45 @@ export const openApiSpec = {
         }
       }
     },
+    '/api/orders/{id}/track': {
+      get: {
+        tags: ['Orders'],
+        summary: 'Stream live order tracking updates (SSE)',
+        description:
+          'Opens a Server-Sent Events (text/event-stream) connection for order participants (customer, restaurant, assigned rider) or admin. Immediately sends a snapshot event, forwards Redis Pub/Sub status/location/eta events, emits ": keepalive" every 15 seconds, and cleans up the dedicated subscriber on disconnect.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'SSE stream (events: snapshot, status, location, eta)',
+            content: {
+              'text/event-stream': {
+                schema: { $ref: '#/components/schemas/TrackingSnapshotEvent' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid order UUID',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '404': {
+            description: 'Order not found or not accessible',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          }
+        }
+      }
+    },
     '/api/payments/webhook': {
       post: {
         tags: ['Payments'],
@@ -1060,6 +1099,37 @@ export const openApiSpec = {
           offer_id: { type: 'string', format: 'uuid' }
         },
         required: ['declined', 'offer_id']
+      },
+      TrackingEta: {
+        type: 'object',
+        properties: {
+          minutes: { type: 'integer', minimum: 1, example: 14 },
+          is_approximate: { type: 'boolean', example: true }
+        },
+        required: ['minutes', 'is_approximate']
+      },
+      TrackingSnapshotEvent: {
+        type: 'object',
+        properties: {
+          order_id: { type: 'string', format: 'uuid' },
+          status: { $ref: '#/components/schemas/OrderStatus' },
+          payment_status: { type: 'string', enum: ['PENDING', 'SUCCEEDED', 'FAILED'] },
+          assigned_rider_id: { type: 'string', format: 'uuid', nullable: true },
+          location: {
+            type: 'object',
+            nullable: true,
+            properties: {
+              lat: { type: 'number', example: 12.9716 },
+              lng: { type: 'number', example: 77.5946 },
+              timestamp: { type: 'integer', example: 1700000000000 }
+            }
+          },
+          eta: {
+            nullable: true,
+            allOf: [{ $ref: '#/components/schemas/TrackingEta' }]
+          }
+        },
+        required: ['order_id', 'status', 'payment_status']
       },
       Error: {
         type: 'object',

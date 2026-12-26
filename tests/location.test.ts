@@ -40,6 +40,7 @@ const { mockRedisOps, mockStrings, mockHashes, mockRedis, mockPoolQuery } = vi.h
     }),
     exists: vi.fn(async (key: string) => (strings.has(key) ? 1 : 0)),
     hgetall: vi.fn(async (key: string) => hashes.get(key) ?? {}),
+    publish: vi.fn(async () => 0),
   };
 
   const poolQuery = vi.fn(async () => {
