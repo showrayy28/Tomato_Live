@@ -1,15 +1,38 @@
 import express from 'express';
+import { config } from '../config.js';
+import { errorHandler } from '../errors.js';
+import { requestIdMiddleware, requestLoggerMiddleware } from './middleware/logging.js';
+import { healthCheck, readinessCheck } from './routes/health.js';
+import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
 
 export function createApp() {
   const app = express();
 
+  // Trust proxy (important for deployment behind reverse proxies)
+  app.set('trust proxy', true);
+
+  // Request ID middleware (must be first)
+  app.use(requestIdMiddleware);
+
+  // Request logging middleware
+  app.use(requestLoggerMiddleware);
+
   // Body parser middleware
   app.use(express.json());
 
-  // Health check endpoint
-  app.get('/health', (req, res) => {
-    res.status(200).json({ status: 'ok' });
-  });
+  // Health endpoints (no auth required)
+  app.get('/health', healthCheck);
+  app.get('/ready', readinessCheck);
+
+  // API Documentation
+  app.use('/docs', swaggerUi.serve);
+  app.get('/docs', swaggerUi.setup(openApiSpec, swaggerUiOptions));
+
+  // API routes will be added here as we build features
+  // app.use('/api', apiRouter);
+
+  // Error handler (must be last)
+  app.use(errorHandler);
 
   return app;
 }
