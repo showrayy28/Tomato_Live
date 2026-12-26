@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { compare, hash } from 'bcryptjs';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -28,4 +29,36 @@ export async function comparePassword(
  */
 export async function consumeDummyPasswordCheck(password: string): Promise<void> {
   await compare(password, DUMMY_PASSWORD_HASH);
+}
+
+/**
+ * Recursively sorts object keys (while preserving array order) and omits undefined
+ * properties so semantically identical JSON payloads produce identical fingerprints.
+ */
+function canonicalizeValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => canonicalizeValue(item));
+  }
+
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      const entry = record[key];
+      if (entry !== undefined) {
+        sorted[key] = canonicalizeValue(entry);
+      }
+    }
+    return sorted;
+  }
+
+  return value;
+}
+
+/**
+ * Compute a deterministic SHA-256 hex digest for an arbitrary JSON-like payload.
+ */
+export function hashRequest(body: unknown): string {
+  const canonicalJson = JSON.stringify(canonicalizeValue(body));
+  return createHash('sha256').update(canonicalJson, 'utf8').digest('hex');
 }
