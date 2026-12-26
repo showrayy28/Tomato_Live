@@ -25,6 +25,8 @@ const ConfigSchema = z.object({
   
   // Optional configs
   ENABLE_EVAL_HOOKS: envBoolean.default(false),
+  RUN_EMBEDDED_WORKER: envBoolean.default(false),
+  ALLOW_ADMIN_SELF_REGISTER: envBoolean.default(false),
   OPENAI_API_KEY: z.string().optional(),
   LLM_MODEL: z.string().default('gpt-4'),
   LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),

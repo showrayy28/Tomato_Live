@@ -1,16 +1,17 @@
 import { pool } from '../../db/pool.js';
 import { withTx } from '../../db/transaction.js';
 import { redis } from '../../redis/client.js';
-import { RIDERS_GEO_KEY, riderHeartbeatKey } from '../riders/location.js';
+import {
+  OFFERED_MARKER_TTL_SECONDS,
+  RIDERS_GEO_KEY,
+  offeredRiderKey,
+  riderHeartbeatKey,
+} from '../../redis/keys.js';
 
 export const DISPATCH_RADIUS_KM = 5;
 export const OFFER_TIMEOUT_SECONDS = 30;
 export const OFFER_TIMEOUT_MS = OFFER_TIMEOUT_SECONDS * 1000;
-export const OFFERED_MARKER_TTL_SECONDS = 86_400; // 24 hours
-
-export function offeredRiderKey(orderId: string, riderId: string): string {
-  return `dispatch:offered:${orderId}:${riderId}`;
-}
+export { OFFERED_MARKER_TTL_SECONDS, offeredRiderKey };
 
 export type ReserveOfferResult =
   | {

@@ -767,7 +767,7 @@ docs/CONTEXT.md
 
 #### C12: Atomic Offer Reservation ✅
 - **Branch:** `feat/dispatch-core`
-- **Commit:** Pending merge to `main`
+- **Commit:** `28097c2` → merged to `main` as `d490c78`
 - **Time:** 1.5 hours
 - **Completed:** 26 Dec 2026, 21:13 IST
 
@@ -802,11 +802,47 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/d490c78
+
+---
+
+#### Audit Fix Pass (C06–C12 Hardening) ✅
+- **Branch:** `fix/audit-c06-c12`
+- **Commit:** Pending merge to `main`
+- **Completed:** 26 Dec 2026, 21:19 IST
+
+**Critical Bugs Fixed (4/4):**
+1. `src/db/migrations/runner.ts` — Fixed Windows/relative-path `import.meta.url` entry-point check with `isDirectExecution()` using `pathToFileURL(resolve(argv1)).href`
+2. `src/api/routes/health.ts` — Removed duplicate `pg.Pool` and `Redis` instances; `/ready` now reuses shared `pool` (inherits prod SSL) and `redis`
+3. `render.yaml` — Moved `tomato-redis` under `services:` per Render Blueprint YAML spec, removed contradictory `generateValue: true` + `sync: false`, added `RUN_EMBEDDED_WORKER=false` / `ALLOW_ADMIN_SELF_REGISTER=false` and secret-matching note for worker
+4. `src/modules/payments/service.ts` — Blocked late `FAILED` or second `SUCCEEDED` webhooks (new `event_id`) from overwriting an already-`SUCCEEDED` payment/order (`409 ALREADY_PAID`, full tx rollback)
+
+**Pre-C13 Gaps Fixed (9/9):**
+5. `src/redis/keys.ts` — Centralized `RIDERS_GEO_KEY`, TTL constants, `riderHeartbeatKey`, `riderLocationKey`, `offeredRiderKey` (reused in `eval`, `location`, `dispatch`); kept `rider:{id}:heartbeat` matching `DESIGN.md`/`REQUIREMENTS.md`
+6. `src/modules/orders/repository.ts` — Enforced 24h idempotency TTL expiry (`expires_at > now()` in `findIdempotencyKey`, conditional `DO UPDATE WHERE expires_at <= now()` in `tryReserveIdempotencyKey`)
+7. `src/modules/orders/repository.ts` & `src/modules/orders/service.ts` — On `CANCELLED`, expires `PENDING` offers, completes `ACTIVE` assignment, and decrements `riders.reserved_offers`/`active_orders` using strict deadlock-free lock order **`orders` → `offers` → `assignments` → `riders`** (sorted by UUID)
+8. `src/api/app.ts` — Added catch-all JSON 404 middleware returning uniform `{ error: { code: 'NOT_FOUND', message, request_id } }`
+9. `src/api/middleware/logging.ts` — Gated `pino-pretty` on `NODE_ENV !== 'production'` (pure JSON logs in prod) and replaced raw `req.query` logging with `query_keys`
+10. `src/config.ts` & `src/api/server.ts` — Added `RUN_EMBEDDED_WORKER` flag (lazy dynamic import of worker/queues only when `true`) plus graceful `SIGTERM`/`SIGINT` shutdown
+11. `src/modules/riders/location.ts` — Bounded client-sent `timestamp` to `±24h` of server time (`MAX_TIMESTAMP_DRIFT_MS`)
+12. `src/db/pool.ts` — Changed `process.exit(-1)` to `process.exit(1)`
+13. `src/worker/outbox.ts` — Split `publishOutboxBatch` into 3 phases so zero Postgres row locks are held during BullMQ/Redis enqueue while keeping unpublished rows intact on enqueue failure
+14. `src/api/routes/auth.ts` & `src/config.ts` — Blocked public `admin` self-registration in production unless `ALLOW_ADMIN_SELF_REGISTER=true` (preserves dev/test C05 contract)
+
+**Tests Added/Updated:**
+- Created `tests/auditFixes.test.ts` (5 tests: `isDirectExecution`, JSON 404 envelope, `/ready` shared pool/redis + 503 degradation, `src/redis/keys.ts` parity, `render.yaml` structure)
+- Updated `tests/auth.test.ts` (+1 prod admin signup guard), `tests/webhook.test.ts` (+1 `ALREADY_PAID` rollback), `tests/location.test.ts` (dynamic `Date.now()` + ±24h bounds), `tests/orders.test.ts` (+1 expired key replacement), `tests/stateMachine.test.ts` (+1 cancel offer/assignment/capacity release & lock order), `tests/outbox.test.ts` (zero enqueue calls inside `withTx`)
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **10/10 test files passed, 88/88 tests passed**
+- ✅ Zero `any` types across `src/` and `tests/`
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C12 - Atomic Offer Reservation  
+**Last Completed:** C12 + Audit Fix Pass (C06–C12 Hardening)  
 **Current Progress:** 12/23 commits (52.2%)  
 **Time Spent:** ~12.5 hours  
 **Time Remaining:** ~13.5 hours
@@ -859,7 +895,7 @@ docs/CONTEXT.md
 | Commits | 23 | 12 | 🟢 On Track |
 | Time | 26h | 12.5h | 🟢 Ahead |
 | Phase | 3 of 5 | 3 (60%) | 🟢 Good |
-| Tests Passing | All | 78/78 | 🟢 Green |
+| Tests Passing | All | 88/88 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1265,7 +1301,7 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:13 IST  
+**Last Updated:** 26 Dec 2026, 21:19 IST  
 **Next Build Session:** C13 - Offer Accept, Decline, Timeout & Reconciler (Phase 3)
 
 ---

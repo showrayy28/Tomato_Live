@@ -5,12 +5,17 @@ import { config } from '../../config.js';
 import { withTx } from '../../db/transaction.js';
 import { AppError } from '../../errors.js';
 import { redis } from '../../redis/client.js';
+import {
+  HEARTBEAT_TTL_SECONDS,
+  LOCATION_TTL_SECONDS,
+  RIDERS_GEO_KEY,
+  riderHeartbeatKey,
+  riderLocationKey,
+} from '../../redis/keys.js';
 import { hashPassword } from '../../utils/crypto.js';
 import { UserRole } from '../../utils/jwt.js';
 
-export const RIDERS_GEO_KEY = 'city:1:riders:geo';
-export const HEARTBEAT_TTL_SECONDS = 60;
-export const LOCATION_TTL_SECONDS = 90;
+export { HEARTBEAT_TTL_SECONDS, LOCATION_TTL_SECONDS, RIDERS_GEO_KEY };
 const NEAR_RADIUS_KM = 2;
 const KM_PER_DEGREE_LAT = 111.32;
 
@@ -231,13 +236,13 @@ async function writeRiderHotState(riders: RiderLocationSeed[]): Promise<void> {
   for (const rider of riders) {
     // Redis GEOADD strictly takes longitude FIRST, then latitude
     pipeline.geoadd(RIDERS_GEO_KEY, rider.lng, rider.lat, rider.id);
-    pipeline.set(`rider:${rider.id}:heartbeat`, String(nowMs), 'EX', HEARTBEAT_TTL_SECONDS);
-    pipeline.hset(`rider:${rider.id}:location`, {
+    pipeline.set(riderHeartbeatKey(rider.id), String(nowMs), 'EX', HEARTBEAT_TTL_SECONDS);
+    pipeline.hset(riderLocationKey(rider.id), {
       lat: String(rider.lat),
       lng: String(rider.lng),
       ts: String(nowMs),
     });
-    pipeline.expire(`rider:${rider.id}:location`, LOCATION_TTL_SECONDS);
+    pipeline.expire(riderLocationKey(rider.id), LOCATION_TTL_SECONDS);
   }
 
   const results = await pipeline.exec();

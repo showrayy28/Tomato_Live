@@ -408,4 +408,38 @@ describe('C09: Signed Payment Webhook Verification', () => {
     expect(openApiSpec.components.schemas).toHaveProperty('PaymentWebhookRequest');
     expect(openApiSpec.components.schemas).toHaveProperty('PaymentWebhookResponse');
   });
+
+  it('rejects late FAILED or second SUCCEEDED webhooks with a new event_id when already SUCCEEDED (409 ALREADY_PAID rollback)', async () => {
+    const firstRaw = JSON.stringify({
+      event_id: 'evt_paid_1',
+      order_id: orderId,
+      amount_paise: 24950,
+      status: 'SUCCEEDED',
+    });
+    const first = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', signRawBody(firstRaw))
+      .send(firstRaw);
+    expect(first.status).toBe(200);
+
+    const lateFailedRaw = JSON.stringify({
+      event_id: 'evt_late_failed_2',
+      order_id: orderId,
+      amount_paise: 24950,
+      status: 'FAILED',
+    });
+    const lateFailed = await request(app)
+      .post('/api/payments/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Signature', signRawBody(lateFailedRaw))
+      .send(lateFailedRaw);
+
+    expect(lateFailed.status).toBe(409);
+    expect(lateFailed.body.error.code).toBe('ALREADY_PAID');
+    expect(mockPayments.get(paymentId)?.status).toBe('SUCCEEDED');
+    expect(mockOrders.get(orderId)?.payment_status).toBe('SUCCEEDED');
+    expect(mockPaymentEvents.has('evt_late_failed_2')).toBe(false);
+    expect(mockOrderEvents).toHaveLength(1);
+  });
 });

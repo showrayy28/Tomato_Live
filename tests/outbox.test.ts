@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 
-const { mockOutboxRows, capturedSql, mockAdd, mockWithTx } = vi.hoisted(() => {
+const { mockOutboxRows, capturedSql, addCalledInTx, mockAdd, mockWithTx } = vi.hoisted(() => {
   process.env.NODE_ENV = 'test';
   process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/tomato_test';
   process.env.REDIS_URL = 'redis://localhost:6379';
@@ -17,13 +17,20 @@ const { mockOutboxRows, capturedSql, mockAdd, mockWithTx } = vi.hoisted(() => {
 
   const rows: MockOutboxRow[] = [];
   const sqlLog: string[] = [];
+  let inTx = false;
+  const enqueueInTx: string[] = [];
 
   const addFn = vi.fn(
     async (
       _name: string,
       _data: { order_id: string },
       _opts: { jobId?: string; removeOnComplete?: boolean; removeOnFail?: number }
-    ) => ({ id: _opts.jobId })
+    ) => {
+      if (inTx && _opts.jobId) {
+        enqueueInTx.push(_opts.jobId);
+      }
+      return { id: _opts.jobId };
+    }
   );
 
   const withTxFn = vi.fn(
@@ -69,11 +76,14 @@ const { mockOutboxRows, capturedSql, mockAdd, mockWithTx } = vi.hoisted(() => {
       };
 
       try {
+        inTx = true;
         return await fn({ query });
       } catch (error) {
         rows.length = 0;
         rows.push(...backup);
         throw error;
+      } finally {
+        inTx = false;
       }
     }
   );
@@ -81,6 +91,7 @@ const { mockOutboxRows, capturedSql, mockAdd, mockWithTx } = vi.hoisted(() => {
   return {
     mockOutboxRows: rows,
     capturedSql: sqlLog,
+    addCalledInTx: enqueueInTx,
     mockAdd: addFn,
     mockWithTx: withTxFn,
   };
@@ -107,8 +118,11 @@ describe('C11: Outbox Publisher to BullMQ', () => {
   beforeEach(() => {
     mockOutboxRows.length = 0;
     capturedSql.length = 0;
+    addCalledInTx.length = 0;
     mockAdd.mockReset();
-    mockAdd.mockImplementation(async (_name, _data, opts) => ({ id: opts.jobId }));
+    mockAdd.mockImplementation(async (_name, _data, opts) => {
+      return { id: opts.jobId };
+    });
     mockWithTx.mockClear();
   });
 
@@ -162,6 +176,9 @@ describe('C11: Outbox Publisher to BullMQ', () => {
 
     expect(outbox1.published_at).toBeInstanceOf(Date);
     expect(outbox2.published_at).toBeInstanceOf(Date);
+
+    // Zero BullMQ/Redis enqueue calls while holding Postgres row locks
+    expect(addCalledInTx).toHaveLength(0);
 
     // Subsequent poll finds nothing left to publish
     const secondCount = await publishOutboxBatch(50);

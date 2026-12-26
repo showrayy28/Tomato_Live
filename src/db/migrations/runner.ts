@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { join, dirname, resolve } from 'path';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { pool } from '../pool.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -79,8 +79,15 @@ export async function runMigrations(): Promise<void> {
   }
 }
 
-// Run migrations if this file is executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
+export function isDirectExecution(
+  metaUrl: string,
+  argv1: string | undefined
+): boolean {
+  return typeof argv1 === 'string' && argv1.length > 0 && metaUrl === pathToFileURL(resolve(argv1)).href;
+}
+
+// Run migrations if this file is executed directly (cross-platform Windows/POSIX safe)
+if (isDirectExecution(import.meta.url, process.argv[1])) {
   runMigrations()
     .then(() => {
       console.log('✅ Migration runner finished');

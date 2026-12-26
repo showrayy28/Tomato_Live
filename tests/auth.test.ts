@@ -129,6 +129,7 @@ vi.mock('../src/db/pool.js', () => ({
 }));
 
 import { createApp } from '../src/api/app.js';
+import { config } from '../src/config.js';
 import { errorHandler } from '../src/errors.js';
 import { requestIdMiddleware } from '../src/api/middleware/logging.js';
 import { authenticate, isOwnerOrAdmin, requireRole } from '../src/api/middleware/auth.js';
@@ -229,6 +230,40 @@ describe('C05: JWT Authentication & RBAC', () => {
 
         expect(res.status).toBe(201);
         expect(res.body.user.role).toBe(role);
+      }
+    });
+
+    it('blocks admin self-registration in production unless ALLOW_ADMIN_SELF_REGISTER is true', async () => {
+      const prevEnv = config.NODE_ENV;
+      const prevFlag = config.ALLOW_ADMIN_SELF_REGISTER;
+      try {
+        config.NODE_ENV = 'production';
+        config.ALLOW_ADMIN_SELF_REGISTER = false;
+
+        const blocked = await request(app).post('/api/auth/register').send({
+          email: 'blocked-admin@example.com',
+          password: 'StrongPassword123!',
+          name: 'Blocked Admin',
+          role: 'admin',
+        });
+
+        expect(blocked.status).toBe(403);
+        expectUniformError(blocked.body, 'FORBIDDEN');
+        expect(mockUsers.size).toBe(0);
+
+        config.ALLOW_ADMIN_SELF_REGISTER = true;
+        const allowed = await request(app).post('/api/auth/register').send({
+          email: 'allowed-admin@example.com',
+          password: 'StrongPassword123!',
+          name: 'Allowed Admin',
+          role: 'admin',
+        });
+
+        expect(allowed.status).toBe(201);
+        expect(allowed.body.user.role).toBe('admin');
+      } finally {
+        config.NODE_ENV = prevEnv;
+        config.ALLOW_ADMIN_SELF_REGISTER = prevFlag;
       }
     });
 

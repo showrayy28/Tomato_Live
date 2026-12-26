@@ -1,5 +1,5 @@
 import express from 'express';
-import { errorHandler } from '../errors.js';
+import { AppError, errorHandler } from '../errors.js';
 import { requestIdMiddleware, requestLoggerMiddleware } from './middleware/logging.js';
 import { healthCheck, readinessCheck } from './routes/health.js';
 import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
@@ -40,6 +40,11 @@ export function createApp() {
   app.use('/api/eval', evalRouter);
   app.use('/api/orders', ordersRouter);
   app.use('/api/riders', ridersRouter);
+
+  // Uniform JSON 404 handler for unknown routes (must come before errorHandler)
+  app.use((req, _res, next) => {
+    next(new AppError(404, 'NOT_FOUND', `Route ${req.method} ${req.path} not found`));
+  });
 
   // Error handler (must be last)
   app.use(errorHandler);
