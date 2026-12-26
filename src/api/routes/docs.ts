@@ -632,6 +632,152 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/riders/{id}/offers': {
+      get: {
+        tags: ['Riders'],
+        summary: 'List active pending offers for a rider',
+        description:
+          'Returns only PENDING offers where expires_at > clock_timestamp() for the authenticated rider.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+            description: 'Must match the authenticated rider JWT sub claim'
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'Active offers',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/RiderOffersResponse' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid rider UUID',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '403': {
+            description: 'Caller is not the specified rider',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          }
+        }
+      }
+    },
+    '/api/riders/{id}/offers/{offerId}/accept': {
+      post: {
+        tags: ['Riders'],
+        summary: 'Accept a pending offer atomically',
+        description:
+          'Locks rows in strict order (orders -> offers -> riders), evaluates clock_timestamp() under lock, shifts capacity from reserved_offers to active_orders, and creates an ACTIVE assignment.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          },
+          {
+            in: 'path',
+            name: 'offerId',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'Offer accepted and order assigned',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/AcceptOfferResponse' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid rider or offer UUID',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '403': {
+            description: 'Caller does not own the rider resource or offer',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '404': {
+            description: 'Offer, order, or rider not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '409': {
+            description: 'Offer expired, already closed, order not ready, or already assigned',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          }
+        }
+      }
+    },
+    '/api/riders/{id}/offers/{offerId}/decline': {
+      post: {
+        tags: ['Riders'],
+        summary: 'Decline a pending offer',
+        description:
+          'Marks the offer DECLINED, decrements rider.reserved_offers, and inserts a dispatch_outbox row if the order is still READY and unassigned.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'path',
+            name: 'id',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          },
+          {
+            in: 'path',
+            name: 'offerId',
+            required: true,
+            schema: { type: 'string', format: 'uuid' }
+          }
+        ],
+        responses: {
+          '200': {
+            description: 'Offer declined and order re-queued if eligible',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/DeclineOfferResponse' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid rider or offer UUID',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '403': {
+            description: 'Caller does not own the rider resource or offer',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '404': {
+            description: 'Offer not found',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '409': {
+            description: 'Offer is already closed',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          }
+        }
+      }
     }
   },
   components: {
@@ -880,6 +1026,40 @@ export const openApiSpec = {
           timestamp: { type: 'integer', example: 1700000000000 }
         },
         required: ['lat', 'lng']
+      },
+      OfferItem: {
+        type: 'object',
+        properties: {
+          offer_id: { type: 'string', format: 'uuid' },
+          order_id: { type: 'string', format: 'uuid' }
+        },
+        required: ['offer_id', 'order_id']
+      },
+      RiderOffersResponse: {
+        type: 'object',
+        properties: {
+          offers: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/OfferItem' }
+          }
+        },
+        required: ['offers']
+      },
+      AcceptOfferResponse: {
+        type: 'object',
+        properties: {
+          assignment_id: { type: 'string', format: 'uuid' },
+          order_id: { type: 'string', format: 'uuid' }
+        },
+        required: ['assignment_id', 'order_id']
+      },
+      DeclineOfferResponse: {
+        type: 'object',
+        properties: {
+          declined: { type: 'boolean', example: true },
+          offer_id: { type: 'string', format: 'uuid' }
+        },
+        required: ['declined', 'offer_id']
       },
       Error: {
         type: 'object',

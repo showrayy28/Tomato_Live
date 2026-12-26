@@ -2,12 +2,16 @@ import { logger } from '../api/middleware/logging.js';
 import { startDispatchWorker } from './dispatch.js';
 import { startOutboxPublisher } from './outbox.js';
 import { dispatchQueue, timeoutQueue } from './queues.js';
+import { startReconciler } from './reconciler.js';
+import { startTimeoutWorker } from './timeout.js';
 
 async function bootstrapWorker(): Promise<void> {
   logger.info('Tomato Live Worker starting');
 
   const outboxPublisher = startOutboxPublisher();
   const dispatchWorker = startDispatchWorker();
+  const timeoutWorker = startTimeoutWorker();
+  const reconciler = startReconciler();
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
@@ -18,9 +22,11 @@ async function bootstrapWorker(): Promise<void> {
 
     logger.info({ signal }, 'Shutting down worker gracefully');
     outboxPublisher.stop();
+    reconciler.stop();
 
     await Promise.allSettled([
       dispatchWorker.close(),
+      timeoutWorker.close(),
       dispatchQueue.close(),
       timeoutQueue.close(),
     ]);

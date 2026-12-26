@@ -808,7 +808,7 @@ docs/CONTEXT.md
 
 #### Audit Fix Pass (C06–C12 Hardening) ✅
 - **Branch:** `fix/audit-c06-c12`
-- **Commit:** Pending merge to `main`
+- **Commit:** `a7f415d` → merged to `main` as `66cb54f`
 - **Completed:** 26 Dec 2026, 21:19 IST
 
 **Critical Bugs Fixed (4/4):**
@@ -840,30 +840,81 @@ docs/CONTEXT.md
 
 ---
 
-## 🚧 Current Status
+#### C13: Offer Accept, Decline, Timeout & Reconciler ✅
+- **Branch:** `feat/offer-lifecycle`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.5 hours
+- **Completed:** 26 Dec 2026, 21:23 IST
 
-**Last Completed:** C12 + Audit Fix Pass (C06–C12 Hardening)  
-**Current Progress:** 12/23 commits (52.2%)  
-**Time Spent:** ~12.5 hours  
-**Time Remaining:** ~13.5 hours
+**What was built:**
+- Created `src/modules/offers/service.ts`
+  - `OfferIdParamSchema` (strict UUID)
+  - `listPendingOffers(riderId)` — returns verbatim `{ offers: [{ offer_id, order_id }] }` filtered strictly by `status = 'PENDING' AND expires_at > clock_timestamp()`
+  - `acceptOffer(offerId, riderId)` — strict lock order **`orders` → `offers` → `riders`** (`SELECT ... FOR UPDATE`), ownership check (`403 FORBIDDEN`) before locking rider, `PENDING` check (`409 OFFER_CLOSED`), `READY` & unassigned check (`409 ORDER_NOT_READY`), wall-clock `clock_timestamp()` expiry check (`409 OFFER_EXPIRED`), shifts `reserved_offers - 1` → `active_orders + 1`, inserts `ACTIVE` assignment, sets `orders.assigned_rider_id`, handles Postgres `23505` (`409 ALREADY_ASSIGNED`) & `23514` (`409 CAPACITY_EXCEEDED`)
+  - `declineOffer(offerId, riderId)` — same lock order, marks `DECLINED`, decrements `reserved_offers`, inserts `dispatch_outbox` row if order is still `READY` and unassigned
+  - `expireOffer(offerId)` — same lock order, idempotent no-op if missing/already closed/not yet expired, marks `EXPIRED`, decrements `reserved_offers`, inserts `dispatch_outbox` row if order is still `READY` and unassigned
+- Created `src/worker/timeout.ts`
+  - BullMQ `timeout` worker (`concurrency: 10`) invoking `expireOffer(job.data.offer_id)` with error logging
+- Created `src/worker/reconciler.ts`
+  - `reconcileOnce(limit = 50)` and `startReconciler(intervalMs = 5000)` with overlap guard
+  - Expires overdue `PENDING` offers strictly via `expireOffer()` (prevents `reserved_offers` leak vs naked `UPDATE` in `PLAN.md`)
+  - Re-queues stuck unassigned `READY` paid orders with guarded `INSERT INTO dispatch_outbox ... WHERE NOT EXISTS (...)` (zero duplicate spam)
+- Updated `src/worker/index.ts` & `src/api/server.ts`
+  - Wired `startTimeoutWorker()` and `startReconciler()` into both standalone worker and `RUN_EMBEDDED_WORKER=true` path with graceful `SIGTERM`/`SIGINT` shutdown
+- Updated `src/api/routes/riders.ts` & `src/api/routes/docs.ts`
+  - Added `assertSelfRider` helper and mounted verbatim `GET /api/riders/:id/offers`, `POST /api/riders/:id/offers/:offerId/accept`, and `POST /api/riders/:id/offers/:offerId/decline`
+  - Documented all 3 endpoints and schemas (`OfferItem`, `RiderOffersResponse`, `AcceptOfferResponse`, `DeclineOfferResponse`) in Swagger `/docs`
+- Created `tests/offerRace.test.ts`
+  - 7 Vitest + Supertest tests (serialized rollback-capable `withTx` mock per DEV-001) covering verbatim offers listing + auth/self-ownership, accept vs timeout race (accept wins before expiry with lock order `orders → offers → riders`), accept vs timeout race at expiry boundary (timeout wins + late accept rejected), expiry `409`/ownership `403`/cancelled `409`/invalid UUID `400`/`23505` rollback, decline release + outbox re-queue + replay block, reconciler overdue expiry (zero capacity leak) + stuck `READY` recovery (no spam), and OpenAPI spec
 
-**Deployment Status:** ⏳ Awaiting manual Render.com setup
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **11/11 test files passed, 95/95 tests passed** (`Duration 8.52s`)
+- ✅ Zero TypeScript `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres/BullMQ race integration test pending database availability (DEV-001)
 
-**Next Up:** C13 - Offer Accept, Decline, Timeout & Reconciler (1.5 hours)
+**Files Created:**
+```
+src/modules/offers/service.ts
+src/worker/timeout.ts
+src/worker/reconciler.ts
+tests/offerRace.test.ts
+```
+
+**Files Modified:**
+```
+src/worker/index.ts
+src/api/server.ts
+src/api/routes/riders.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
 
 ---
 
-## 📋 Next Steps (C13)
+## 🚧 Current Status
 
-**Branch:** `feat/offer-lifecycle`  
-**Estimated Time:** 1.5 hours
+**Last Completed:** C13 - Offer Accept, Decline, Timeout & Reconciler  
+**Current Progress:** 13/23 commits (56.5%)  
+**Time Spent:** ~14 hours  
+**Time Remaining:** ~12 hours
+
+**Deployment Status:** ⏳ Awaiting manual Render.com setup
+
+**Next Up:** C14 - Pickup, Delivery & Capacity Release (0.5 hours)
+
+---
+
+## 📋 Next Steps (C14)
+
+**Branch:** `feat/delivery`  
+**Estimated Time:** 0.5 hours
 
 **To Build:**
-1. Create `src/modules/offers/service.ts` — `acceptOffer`, `declineOffer`, `expireOffer` using strict lock order **`orders` → `offers` → `riders`** (`FOR UPDATE`) and `clock_timestamp()` expiry check
-2. Create `src/worker/timeout.ts` (BullMQ `timeout` worker) and `src/worker/reconciler.ts` (5s SQL sweep for overdue offers + stuck `READY` orders)
-3. Wire both into `src/worker/index.ts`
-4. Add verbatim `GET /api/riders/:id/offers` (`{ offers: [{ offer_id, order_id }] }`), `POST /api/riders/:id/offers/:offerId/accept`, and `.../decline` in `src/api/routes/riders.ts` + OpenAPI `/docs`
-5. Add `tests/offerRace.test.ts` (accept vs timeout race → exactly 1 winner)
+1. Update `OrderService.transitionStatus` (`src/modules/orders/service.ts`) so `PICKED_UP → DELIVERED` locks `assignments` (`ACTIVE` `FOR UPDATE`), marks it `COMPLETED`, and decrements `riders.active_orders` strictly once in lock order **`orders` → `assignments` → `riders`**
+2. Guard double-delivery attempts (`409 ILLEGAL_TRANSITION`) with zero double-decrement of rider capacity
+3. Add delivery capacity-release tests in `tests/stateMachine.test.ts` (or dedicated `tests/delivery.test.ts`)
 
 ---
 
@@ -892,10 +943,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 12 | 🟢 On Track |
-| Time | 26h | 12.5h | 🟢 Ahead |
-| Phase | 3 of 5 | 3 (60%) | 🟢 Good |
-| Tests Passing | All | 88/88 | 🟢 Green |
+| Commits | 23 | 13 | 🟢 On Track |
+| Time | 26h | 14h | 🟢 Ahead |
+| Phase | 3 of 5 | 3 (80%) | 🟢 Good |
+| Tests Passing | All | 95/95 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1301,8 +1352,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:19 IST  
-**Next Build Session:** C13 - Offer Accept, Decline, Timeout & Reconciler (Phase 3)
+**Last Updated:** 26 Dec 2026, 21:23 IST  
+**Next Build Session:** C14 - Pickup, Delivery & Capacity Release (Phase 3)
 
 ---
 
