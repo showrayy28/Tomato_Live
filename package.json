@@ -13,7 +13,8 @@
     "build": "tsc",
     "test": "vitest run",
     "test:watch": "vitest",
-    "migrate": "tsx src/db/migrations/runner.ts"
+    "migrate": "tsx src/db/migrations/runner.ts",
+    "simulator": "tsx scripts/simulator.ts"
   },
   "keywords": [
     "food-delivery",

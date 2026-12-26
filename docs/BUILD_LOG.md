@@ -895,7 +895,7 @@ docs/CONTEXT.md
 
 #### C14: Pickup, Delivery & Capacity Release ✅
 - **Branch:** `feat/delivery`
-- **Commit:** Pending merge to `main`
+- **Commit:** `78ed75b` → merged to `main` as `edad008`
 - **Time:** 0.5 hours
 - **Completed:** 26 Dec 2026, 21:26 IST
 
@@ -932,28 +932,70 @@ docs/CONTEXT.md
 
 ---
 
-## 🚧 Current Status
+#### C15: Dispatch Simulator ✅
+- **Branch:** `feat/simulator`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.25 hours
+- **Completed:** 26 Dec 2026, 21:29 IST
 
-**Last Completed:** C14 - Pickup, Delivery & Capacity Release (**Phase 3 Complete! 🎉**)  
-**Current Progress:** 14/23 commits (60.9%)  
-**Time Spent:** ~14.5 hours  
-**Time Remaining:** ~11.5 hours
+**What was built:**
+- Created `scripts/simulator.ts` (strict TypeScript, zero `any`, zero hardcoded secrets)
+  - Reads `WEBHOOK_SECRET`, optional `DATABASE_URL`, `API_URL`/`SIM_BASE_URL`, and `SIM_ACTOR_PASSWORD` (runtime random fallback) strictly from env
+  - Parses CLI flags (`--base-url`, `--riders`, `--orders`, `--duration`, `--restaurants`, `--customers`, `--ignore-rate`, `--skip-db-check`) with strict validation
+  - Drives **only** verbatim public HTTP endpoints: `/api/eval/actors`, `/api/auth/login`, `/api/riders/:id/location`, `/api/orders` (`Idempotency-Key`), signed `/api/payments/webhook` (`X-Signature: t=<unix>,v1=<hex>`), `/api/orders/:id/status`, `/api/riders/:id/offers`, and `/api/riders/:id/offers/:offerId/accept` (30% random ignore)
+  - Pure exported helpers: `parseCliArgs()`, `computePercentile()` (`p50`/`p95`), `buildWebhookSignatureHeader()`, `checkDbInvariants()`, `formatSimulatorReport()`, `runSimulation()`, and cross-platform `isDirectExecution()`
+  - Runs SQL invariants (`assignments` duplicate check + `riders` `active_orders + reserved_offers > capacity`), exits `1` on violations, and marks `"SKIPPED"` honestly when `--skip-db-check` or `DATABASE_URL` is absent
+- Updated `package.json`
+  - Added `"simulator": "tsx scripts/simulator.ts"`
+- Created `tests/simulator.test.ts`
+  - 6 Vitest tests covering CLI validation + missing secret guard, nearest-rank `p50`/`p95` math, `buildWebhookSignatureHeader()` compatibility directly with `verifyWebhookSignature()`, `checkDbInvariants()` clean & violation detection, full fake-`fetch` lifecycle simulation (`Idempotency-Key`, signed webhooks, offer ignore, latency report), and honest `SKIPPED` formatting
+- **DEV-001 Note:** No fake `simulator-output.txt` committed (local Docker/Postgres/Redis unavailable). Run against live Render deploy when ready:
+  `npm run simulator -- --base-url https://tomato-live-api.onrender.com --riders 100 --orders 300 --duration 120 > simulator-output.txt`
 
-**Deployment Status:** ⏳ Awaiting manual Render.com setup
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npx tsc --ignoreConfig --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler --skipLibCheck --esModuleInterop --types node scripts/simulator.ts` — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **13/13 test files passed, 107/107 tests passed** (`Duration 10.42s`)
+- ✅ Zero TypeScript `any` types across `src/`, `scripts/`, and `tests/`
 
-**Next Up:** C15 - Dispatch Simulator (1.25 hours) — Phase 4 starts!
+**Files Created:**
+```
+scripts/simulator.ts
+tests/simulator.test.ts
+```
+
+**Files Modified:**
+```
+package.json
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
 
 ---
 
-## 📋 Next Steps (C15)
+## 🚧 Current Status
 
-**Branch:** `feat/simulator`  
+**Last Completed:** C15 - Dispatch Simulator  
+**Current Progress:** 15/23 commits (65.2%)  
+**Time Spent:** ~15.75 hours  
+**Time Remaining:** ~10.25 hours
+
+**Deployment Status:** ⏳ Awaiting manual Render.com setup
+
+**Next Up:** C16 - Real-Time SSE Tracking & ETA (1.25 hours)
+
+---
+
+## 📋 Next Steps (C16)
+
+**Branch:** `feat/tracking`  
 **Estimated Time:** 1.25 hours
 
 **To Build:**
-1. Create `scripts/simulator.ts` driving only public HTTP endpoints (`seed`, `create`, signed `webhook`, `location`, `offers`, `accept`/`decline`, `status`), reporting p50/p95 assignment latency and checking zero duplicate assignments / zero capacity violations
-2. Add `"simulator": "tsx scripts/simulator.ts"` script to `package.json`
-3. Add simulator unit/contract tests so it stays verified without local Docker (and ready to run against live Render deployment for committed evidence)
+1. Create `src/modules/tracking/eta.ts` (Haversine distance / 20 km/h, 2-leg pre-pickup vs 1-leg post-pickup, `is_approximate: true`, `null` when location expired)
+2. Create `src/modules/tracking/publisher.ts` (Redis Pub/Sub `order:{id}:events`) and `src/modules/tracking/sse.ts` (`text/event-stream`, immediate `snapshot`, 15s `: keepalive\n\n`, dedicated `createSubscriber()` cleaned up on disconnect)
+3. Wire publishing into order status transitions & rider GPS pings, add verbatim `GET /api/orders/:id/track` + OpenAPI `/docs`
+4. Add `tests/tracking.test.ts`
 
 ---
 
@@ -982,10 +1024,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 14 | 🟢 On Track |
-| Time | 26h | 14.5h | 🟢 Ahead |
-| Phase | 3 of 5 | 3 (100% ✅) | 🟢 Good |
-| Tests Passing | All | 101/101 | 🟢 Green |
+| Commits | 23 | 15 | 🟢 On Track |
+| Time | 26h | 15.75h | 🟢 Ahead |
+| Phase | 4 of 5 | 4 (33%) | 🟢 Good |
+| Tests Passing | All | 107/107 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1391,8 +1433,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:26 IST  
-**Next Build Session:** C15 - Dispatch Simulator (Phase 4)
+**Last Updated:** 26 Dec 2026, 21:29 IST  
+**Next Build Session:** C16 - Real-Time SSE Tracking & ETA (Phase 4)
 
 ---
 
