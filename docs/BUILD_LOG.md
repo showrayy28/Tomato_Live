@@ -244,48 +244,209 @@ tests/schema.test.ts
 
 ---
 
+#### C04: Deploy API and Worker Skeletons ✅
+- **Branch:** `feat/deploy`
+- **Commit:** `2751240` → merged to `main` as `fa3e701`
+- **Time:** 1 hour
+- **Completed:** 26 Dec 2026, 18:25 IST
+
+**What was built:**
+- Created `render.yaml` - Render.com deployment configuration
+  - **API Service:** `tomato-live-api` (Free tier, Node.js runtime)
+    - Region: Singapore (lower latency for India)
+    - Build: `npm install && npm run build && npm run migrate`
+    - Start: `node dist/api/server.js`
+    - Health check: `/health`
+    - Auto-deploy on main branch push
+  - **Worker Service:** `tomato-live-worker` (Starter tier $7/month)
+    - Required: Free tier doesn't support background workers
+    - Build: `npm install && npm run build`
+    - Start: `node dist/worker/index.js`
+  - **PostgreSQL Database:** `tomato-db` (Free tier)
+    - Database name: `tomato_live`
+    - 90-day expiry (created ~26 Dec → expires ~25 March 2027)
+    - ✅ Lasts past contest deadline (31 Jan 2027)
+  - **Redis Instance:** `tomato-redis` (Free tier)
+    - Maxmemory policy: `noeviction` (required for BullMQ)
+    - IP allow list: unrestricted (for development)
+  - **Environment Variables:**
+    - `JWT_SECRET` and `WEBHOOK_SECRET` auto-generated
+    - `ENABLE_EVAL_HOOKS=true` for contest evaluator
+    - Feature flags (SURGE, BATCHING, RATE_LIMITING) all false
+    - Database and Redis URLs auto-linked
+
+- Created `DEPLOYMENT.md` - Comprehensive deployment guide (315 lines)
+  - **Option A:** Automatic deploy via render.yaml Blueprint
+    - Step-by-step GitHub → Render connection
+    - Configuration review checklist
+    - Expected deployment time: 5-10 minutes
+  - **Option B:** Manual service creation
+    - PostgreSQL setup
+    - Redis setup  
+    - API service configuration
+    - Worker service configuration
+  - **Post-Deployment Verification:**
+    - Health check curl commands
+    - Migration verification steps
+    - Worker heartbeat verification
+    - Database connection testing (psql)
+  - **Troubleshooting Guide:**
+    - Build failures
+    - Migration issues
+    - Worker not starting
+    - 503 errors from /ready
+    - Free tier limitations
+  - **Cost Breakdown:**
+    - Minimum for contest: $7/month (worker only)
+    - Recommended always-on: $21/month
+    - Alternative platforms: Railway, Fly.io
+  - **Security Checklist:**
+    - Secret generation guidelines
+    - SSL/TLS configuration
+    - Post-contest security steps
+  - **Monitoring:**
+    - Essential metrics to track
+    - Render dashboard features
+    - External monitoring options
+
+- Created `README.md` - Project documentation (475 lines)
+  - **Overview Section:**
+    - Project description and badges
+    - Contest submission details
+    - Live demo placeholder
+  - **Features List:**
+    - Core features with checkboxes
+    - Bonus features with status
+    - Technical highlights
+  - **Architecture Diagram:**
+    - ASCII art system architecture
+    - Key design patterns listed
+  - **Quick Start Guide:**
+    - Prerequisites
+    - Installation steps
+    - Docker Compose setup
+    - Migration execution
+    - Dev server startup
+    - Verification commands
+  - **API Documentation:**
+    - Interactive docs link (/docs)
+    - Quick API reference with curl examples
+    - Authentication, Orders, Riders endpoints
+  - **Deployment Section:**
+    - Render.com quick deploy
+    - Link to DEPLOYMENT.md
+  - **Development Section:**
+    - npm scripts documentation
+    - Environment variables reference
+    - Database management commands
+    - Code quality tools
+  - **Testing Section:**
+    - Current test coverage (8/8 schema tests)
+    - Test structure explanation
+    - Integration tests TODO
+  - **Project Structure:**
+    - Complete directory tree
+    - File purpose descriptions
+  - **Tech Stack:**
+    - Backend technologies
+    - Infrastructure
+    - Development tools
+  - **Build Status:** 3/23 commits (13%)
+  - **Contributing and License:** Contest context
+
+**Verification:**
+- ✅ `npm run build` compiles successfully
+- ✅ render.yaml syntax valid
+- ✅ DEPLOYMENT.md comprehensive and actionable
+- ✅ README.md complete with examples
+- ✅ All documentation committed and pushed
+
+**Key Learning:** Two processes are needed because the API handles synchronous HTTP requests (must respond quickly), while the worker handles asynchronous background jobs (dispatch, timeouts, reconciliation). Running them in separate processes prevents background jobs from blocking API responses. Workers require paid tier on most platforms.
+
+**Files Created:**
+```
+render.yaml           # Deployment config
+DEPLOYMENT.md         # Deployment guide (315 lines)
+README.md             # Project documentation (475 lines)
+```
+
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/fa3e701
+
+**Next Steps (Manual - Not Automated):**
+1. **User Action Required:** Connect repository to Render.com
+   - Go to https://dashboard.render.com
+   - Click "New" → "Blueprint"
+   - Connect GitHub account
+   - Select repository: `showrayy28/Tomato_Live`
+   - Click "Apply"
+2. **Wait for Deployment:** 5-10 minutes
+3. **Verify Deployment:**
+   ```bash
+   curl https://tomato-live-api.onrender.com/health
+   curl https://tomato-live-api.onrender.com/ready
+   open https://tomato-live-api.onrender.com/docs
+   ```
+4. **Check Migrations:** View API logs for "✅ All migrations completed successfully"
+5. **Check Worker:** View worker logs for heartbeat every 10 seconds
+6. **Update BUILD_LOG:** Record deployed URL and verification results
+
+**Deployment Status:** ⏳ Configuration ready, manual deployment pending
+
+**Cost Note:** Worker requires Starter plan ($7/month). Free tier limitations:
+- Web services sleep after 15 min inactivity
+- 750 hours/month total across free services
+- Database expires after 90 days (acceptable for contest)
+
+---
+
 ## 🚧 Current Status
 
-**Last Completed:** C03 - Database Schema and Constraints  
-**Current Progress:** 3/23 commits (13%)  
-**Time Spent:** ~3 hours  
-**Time Remaining:** ~23 hours
+**Last Completed:** C04 - Deploy API and Worker Skeletons (Config)  
+**Current Progress:** 4/23 commits (17.4%)  
+**Time Spent:** ~4 hours  
+**Time Remaining:** ~22 hours
 
-**Next Up:** C04 - Deploy API and Worker Skeletons (1 hour)
+**Deployment Status:** ⏳ Awaiting manual Render.com setup
 
----
-
-## 📋 Next Steps (C04)
+**Next Up:** C05 - JWT Auth and Roles (0.75 hours)
 
 ---
 
 ## 📋 Next Steps (C04)
 
-**Branch:** `feat/deploy`  
-**Estimated Time:** 1 hour
+---
+
+## 📋 Next Steps (C05)
+
+**Branch:** `feat/auth`  
+**Estimated Time:** 0.75 hours
 
 **To Build:**
-1. Create deployment configuration (e.g., `render.yaml` for Render.com)
-2. Configure two services:
-   - **API Service:** `node dist/api/server.js`
-   - **Worker Service:** `node dist/worker/index.js`
-3. Configure managed PostgreSQL and Redis
-4. Set environment variables in hosting dashboard
-5. Update worker to log meaningful heartbeats
-6. Deploy and verify:
-   - Public `/health` returns 200
-   - Public `/ready` connects to PostgreSQL and Redis
-   - Worker logs heartbeat every 10 seconds
+1. Create `src/utils/jwt.ts` - JWT signing and verification
+   - `signToken(userId, role)` - Create JWT with 2-hour expiry
+   - `verifyToken(token)` - Validate and decode JWT
+2. Create `src/utils/crypto.ts` - Password hashing
+   - `hashPassword(password)` - bcrypt with 10 rounds
+   - `comparePassword(password, hash)` - Timing-safe comparison
+3. Create `src/api/middleware/auth.ts` - Auth middleware
+   - `requireAuth` - Verify JWT, attach user to request
+   - `requireRole(...roles)` - Check user role
+   - Ownership verification helpers
+4. Create `src/api/routes/auth.ts` - Login endpoint
+   - POST `/api/auth/login` with email/password
+   - Return JWT token and user info
+5. Update OpenAPI spec with security definitions
+6. Create user seed data for testing
+7. Test: No token → 401, wrong role → 403, correct role → 200
 
-**Key Learning Goal:** Why two processes are needed (API for synchronous HTTP, worker for asynchronous background jobs).
+**Key Learning Goal:** Authentication says who you are (JWT verification); authorization says what you may touch (role + ownership checks).
 
 **Verification Criteria:**
-- ✅ Public `/health` accessible in incognito browser
-- ✅ Public `/ready` returns 200 showing database connectivity
-- ✅ Worker logs visible in deployment platform
-- ✅ Both services using same DATABASE_URL and REDIS_URL
-
-**Deployment Note:** This is a critical checkpoint. Having a live deployment early enables continuous verification and allows the evaluator to see progress.
+- ✅ Login returns valid JWT
+- ✅ Protected endpoint without token returns 401
+- ✅ Protected endpoint with wrong role returns 403
+- ✅ Protected endpoint with correct role returns 200
+- ✅ Token expires after 2 hours
 
 ---
 
