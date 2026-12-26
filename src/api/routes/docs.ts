@@ -421,7 +421,7 @@ export const openApiSpec = {
         tags: ['Orders'],
         summary: 'Transition order status',
         description:
-          'Transitions an order through the state machine under a SELECT ... FOR UPDATE row lock. ACCEPTED and READY require SUCCEEDED payment; READY atomically writes a dispatch_outbox row.',
+          'Transitions an order through the state machine under a SELECT ... FOR UPDATE row lock. ACCEPTED and READY require SUCCEEDED payment; READY atomically writes a dispatch_outbox row; DELIVERED marks the ACTIVE assignment COMPLETED and decrements rider.active_orders strictly once (orders -> assignments -> riders); CANCELLED releases pending offers and active assignment capacity.',
         security: [{ bearerAuth: [] }],
         parameters: [
           {

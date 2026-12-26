@@ -168,13 +168,17 @@ export class OrderRepository {
     return result.rows[0] ?? null;
   }
 
-  async completeAssignmentById(assignmentId: string, client: PoolClient): Promise<void> {
-    await client.query(
+  async completeAssignmentById(
+    assignmentId: string,
+    client: PoolClient
+  ): Promise<boolean> {
+    const result = await client.query(
       `UPDATE assignments
        SET status = 'COMPLETED', updated_at = now()
-       WHERE id = $1`,
+       WHERE id = $1 AND status = 'ACTIVE'`,
       [assignmentId]
     );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async lockRiderById(

@@ -329,11 +329,16 @@ export class OrderService {
           client
         );
         if (activeAssignment) {
-          await this.repo.completeAssignmentById(activeAssignment.id, client);
-          activeToRelease.set(
-            activeAssignment.rider_id,
-            (activeToRelease.get(activeAssignment.rider_id) ?? 0) + 1
+          const completed = await this.repo.completeAssignmentById(
+            activeAssignment.id,
+            client
           );
+          if (completed) {
+            activeToRelease.set(
+              activeAssignment.rider_id,
+              (activeToRelease.get(activeAssignment.rider_id) ?? 0) + 1
+            );
+          }
         }
 
         const affectedRiderIds = Array.from(
@@ -349,6 +354,35 @@ export class OrderService {
               activeToRelease.get(riderId) ?? 0,
               client
             );
+          }
+        }
+      }
+
+      // On delivery, complete the ACTIVE assignment and decrement rider.active_orders
+      // strictly once in deadlock-free lock order: orders -> assignments -> riders.
+      if (input.status === 'DELIVERED') {
+        const activeAssignment = await this.repo.lockActiveAssignmentByOrderId(
+          orderId,
+          client
+        );
+        if (activeAssignment) {
+          const completed = await this.repo.completeAssignmentById(
+            activeAssignment.id,
+            client
+          );
+          if (completed) {
+            const rider = await this.repo.lockRiderById(
+              activeAssignment.rider_id,
+              client
+            );
+            if (rider) {
+              await this.repo.releaseRiderCapacity(
+                activeAssignment.rider_id,
+                0,
+                1,
+                client
+              );
+            }
           }
         }
       }
