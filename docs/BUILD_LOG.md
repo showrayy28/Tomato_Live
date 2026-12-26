@@ -399,54 +399,95 @@ README.md             # Project documentation (475 lines)
 
 ---
 
+### Phase 2: Identity and Orders
+
+#### C05: JWT Auth and Roles ✅
+- **Branch:** `feat/auth`
+- **Commit:** Pending merge to `main`
+- **Time:** 0.75 hours
+- **Completed:** 26 Dec 2026, 20:46 IST
+
+**What was built:**
+- Created `src/utils/jwt.ts`
+  - Strict `USER_ROLES = ['customer', 'restaurant', 'rider', 'admin']` union & `isUserRole` guard
+  - `signToken(userId, role)` using `config.JWT_SECRET`, pinned `HS256`, `expiresIn: '2h'`
+  - `verifyToken(token)` with strict algorithm pinning and payload shape validation (uniform `401 INVALID_TOKEN`)
+- Created `src/utils/crypto.ts`
+  - `hashPassword(password)` and `comparePassword(password, hash)` using `bcryptjs` (cost factor 10)
+  - `consumeDummyPasswordCheck(password)` to equalize timing when login email is not found
+- Created `src/api/middleware/auth.ts`
+  - Extended `Express.Request` with typed `user?: TokenPayload`
+  - `authenticate` (plus `requireAuth` alias) strictly parses `Authorization: Bearer <token>` and throws uniform `401` (`NO_TOKEN` / `INVALID_TOKEN`)
+  - `requireRole(...roles)` throws `401` if unauthenticated and uniform `403 FORBIDDEN` if role not allowed
+  - `isOwnerOrAdmin(user, ownerId)` ownership verification helper
+- Created `src/api/routes/auth.ts`
+  - `POST /api/auth/register` — Zod v4 validation, email normalization, 72-byte bcrypt limit, explicit columns returned (never `password_hash`), duplicate email → `409 EMAIL_EXISTS`, returns `201 { token, user }`
+  - `POST /api/auth/login` — Zod v4 validation, `bcryptjs.compare`, uniform `401 INVALID_CREDENTIALS`, returns `200 { token, user }`
+  - `GET /api/auth/me` — protected by `authenticate`, returns `200 { user }` without `password_hash`
+- Updated `src/errors.ts`
+  - Removed all `any` types (`req.id` is already typed via `Express.Request`)
+  - Switched Zod handling to `err instanceof ZodError` with `err.issues` (Zod v4 compatibility)
+  - Added malformed JSON `400 INVALID_JSON` handling and replaced `console.error` with `req.log?.error`
+- Updated `src/api/app.ts`
+  - Mounted `/api/auth` router and removed unused `config` import
+- Updated `src/api/routes/docs.ts`
+  - Documented `/api/auth/register`, `/api/auth/login`, `/api/auth/me`, schemas (`UserRole`, `User`, `RegisterRequest`, `LoginRequest`, `AuthResponse`), and `bearerAuth` security requirement
+- Created `tests/auth.test.ts`
+  - 18 Vitest + Supertest tests (mocked `pool.query` due to DEV-001 no local Docker)
+  - Covers register (all 4 roles, bcrypt hash, no `password_hash` leak, duplicate email `409`, invalid role/password `400`), login (`200`, wrong password `401`, unknown email `401`), `authenticate` (missing/non-Bearer/tampered/expired/invalid-role JWT `401`, valid `200`), `requireRole` (`403` wrong role, `200` allowed role, multi-role), `isOwnerOrAdmin`, and OpenAPI spec
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 2/2 test files passed, **26/26 tests passed** (`schema.test.ts` 8/8, `auth.test.ts` 18/18)
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres auth integration test still pending database availability (DEV-001)
+
+**Files Created:**
+```
+src/utils/jwt.ts
+src/utils/crypto.ts
+src/api/middleware/auth.ts
+src/api/routes/auth.ts
+tests/auth.test.ts
+```
+
+**Files Modified:**
+```
+src/errors.ts
+src/api/app.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
+**Security Note:** Public `POST /api/auth/register` currently accepts all four roles (`customer`, `restaurant`, `rider`, `admin`) per C05 specification; restrict self-registration of `admin` before opening to untrusted public traffic.
+
+---
+
 ## 🚧 Current Status
 
-**Last Completed:** C04 - Deploy API and Worker Skeletons (Config)  
-**Current Progress:** 4/23 commits (17.4%)  
-**Time Spent:** ~4 hours  
-**Time Remaining:** ~22 hours
+**Last Completed:** C05 - JWT Auth and Roles  
+**Current Progress:** 5/23 commits (21.7%)  
+**Time Spent:** ~4.75 hours  
+**Time Remaining:** ~21.25 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C05 - JWT Auth and Roles (0.75 hours)
+**Next Up:** C06 - Seed Evaluator Actors (1 hour)
 
 ---
 
-## 📋 Next Steps (C04)
+## 📋 Next Steps (C06)
 
----
-
-## 📋 Next Steps (C05)
-
-**Branch:** `feat/auth`  
-**Estimated Time:** 0.75 hours
+**Branch:** `feat/eval-actors`  
+**Estimated Time:** 1 hour
 
 **To Build:**
-1. Create `src/utils/jwt.ts` - JWT signing and verification
-   - `signToken(userId, role)` - Create JWT with 2-hour expiry
-   - `verifyToken(token)` - Validate and decode JWT
-2. Create `src/utils/crypto.ts` - Password hashing
-   - `hashPassword(password)` - bcrypt with 10 rounds
-   - `comparePassword(password, hash)` - Timing-safe comparison
-3. Create `src/api/middleware/auth.ts` - Auth middleware
-   - `requireAuth` - Verify JWT, attach user to request
-   - `requireRole(...roles)` - Check user role
-   - Ownership verification helpers
-4. Create `src/api/routes/auth.ts` - Login endpoint
-   - POST `/api/auth/login` with email/password
-   - Return JWT token and user info
-5. Update OpenAPI spec with security definitions
-6. Create user seed data for testing
-7. Test: No token → 401, wrong role → 403, correct role → 200
-
-**Key Learning Goal:** Authentication says who you are (JWT verification); authorization says what you may touch (role + ownership checks).
-
-**Verification Criteria:**
-- ✅ Login returns valid JWT
-- ✅ Protected endpoint without token returns 401
-- ✅ Protected endpoint with wrong role returns 403
-- ✅ Protected endpoint with correct role returns 200
-- ✅ Token expires after 2 hours
+1. Add Redis client (`src/redis/client.ts`)
+2. Create evaluator actor seeding service (`src/modules/eval/service.ts`) gated by `ENABLE_EVAL_HOOKS`
+3. Mount `POST /api/eval/actors` route (no auth; 404 when flag disabled)
+4. Seed users/restaurants/riders + Redis GEO (`city:1:riders:geo`) + heartbeat TTL 60s
+5. Add unit/HTTP tests in `tests/eval.test.ts`
 
 ---
 
@@ -454,8 +495,8 @@ README.md             # Project documentation (475 lines)
 
 ### Tonight Before Sleep
 - **Target:** C01-C06 complete
-- **Status:** 2/6 done (33%)
-- **Remaining:** C03 (schema), C04 (deploy), C05 (auth), C06 (eval actors)
+- **Status:** 5/6 done (83%)
+- **Remaining:** C06 (eval actors)
 
 ### Tomorrow 27 Dec, 2 PM
 - **Target:** C07-C13 complete (dispatch core)
@@ -475,11 +516,11 @@ README.md             # Project documentation (475 lines)
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 2 | 🟡 On Track |
-| Time | 26h | 1.75h | 🟢 Ahead |
-| Phase | 1 of 5 | 1 (50%) | 🟢 Good |
-| Tests Passing | All | N/A | ⚪ Not Started |
-| Deployment | Live | Local | ⚪ Not Started |
+| Commits | 23 | 5 | 🟢 On Track |
+| Time | 26h | 4.75h | 🟢 Ahead |
+| Phase | 2 of 5 | 2 (20%) | 🟢 Good |
+| Tests Passing | All | 26/26 | 🟢 Green |
+| Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
 
@@ -884,8 +925,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 18:10 IST  
-**Next Build Session:** C04 - Deploy API and Worker Skeletons
+**Last Updated:** 26 Dec 2026, 20:46 IST  
+**Next Build Session:** C06 - Seed Evaluator Actors
 
 ---
 

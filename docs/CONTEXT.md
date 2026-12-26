@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 2.0  
-**Last Updated:** 27 December 2026  
+**Version:** 2.1  
+**Last Updated:** 26 December 2026 (C05 Complete)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -409,16 +409,21 @@ Why snapshot-first?
 
 ### 4.4 Security (Basic)
 
-**Implemented:**
-- JWT authentication with role-based access
+**Implemented (as of C05):**
+- JWT authentication (`HS256`, 2h expiry, `{ sub, role }`) via `src/utils/jwt.ts`
+- Role-based access control (`customer`, `restaurant`, `rider`, `admin`) via `authenticate` / `requireAuth` and `requireRole` in `src/api/middleware/auth.ts`
+- Password hashing with `bcryptjs` (cost factor 10, 72-byte max) via `src/utils/crypto.ts`; `password_hash` never returned or logged
+- Auth routes (`POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`) in `src/api/routes/auth.ts` with Zod v4 validation and uniform error envelopes
+- Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
+- Secrets validated at startup from environment variables (`src/config.ts`)
+
+**Planned (C06–C18):**
 - Resource ownership checks (404, not 403, to prevent enumeration)
 - HMAC webhook verification with timing-safe compare
-- Input validation (Zod schemas)
-- Parameterized SQL queries (no injection)
-- Secrets from environment variables
+- Parameterized SQL queries across all domain modules
+- Rate limiting (optional bonus C18)
 
 **NOT implemented (out of scope):**
-- Rate limiting (unless bonus feature chosen)
 - HTTPS termination (delegated to hosting platform)
 - CORS (assume same-origin or platform handles)
 - SQL injection protection via ORM (using raw pg with params)

@@ -92,6 +92,144 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/auth/register': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Register a new user',
+        description: 'Creates a user with a bcrypt-hashed password and returns a signed JWT token.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/RegisterRequest'
+              }
+            }
+          }
+        },
+        responses: {
+          '201': {
+            description: 'User registered successfully',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/AuthResponse'
+                }
+              }
+            }
+          },
+          '400': {
+            description: 'Validation failed',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '409': {
+            description: 'Email already exists',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
+    },
+    '/api/auth/login': {
+      post: {
+        tags: ['Auth'],
+        summary: 'Authenticate user and issue JWT',
+        description: 'Verifies email and password and returns a JWT token valid for 2 hours.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/LoginRequest'
+              }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'Login succeeded',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/AuthResponse'
+                }
+              }
+            }
+          },
+          '400': {
+            description: 'Validation failed',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '401': {
+            description: 'Invalid credentials',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
+    },
+    '/api/auth/me': {
+      get: {
+        tags: ['Auth'],
+        summary: 'Get authenticated user profile',
+        description: 'Returns the currently authenticated user without sensitive fields.',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': {
+            description: 'Authenticated user profile',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    user: { $ref: '#/components/schemas/User' }
+                  },
+                  required: ['user']
+                }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '403': {
+            description: 'Insufficient permissions',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '404': {
+            description: 'User not found',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
     }
   },
   components: {
@@ -104,6 +242,47 @@ export const openApiSpec = {
       }
     },
     schemas: {
+      UserRole: {
+        type: 'string',
+        enum: ['customer', 'restaurant', 'rider', 'admin']
+      },
+      User: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          email: { type: 'string', format: 'email' },
+          role: { $ref: '#/components/schemas/UserRole' },
+          name: { type: 'string', example: 'Aarav Sharma' },
+          created_at: { type: 'string', format: 'date-time' }
+        },
+        required: ['id', 'email', 'role', 'name', 'created_at']
+      },
+      RegisterRequest: {
+        type: 'object',
+        properties: {
+          email: { type: 'string', format: 'email', example: 'customer@example.com' },
+          password: { type: 'string', minLength: 8, maxLength: 72, example: 'StrongPass123!' },
+          name: { type: 'string', example: 'Aarav Sharma' },
+          role: { $ref: '#/components/schemas/UserRole', default: 'customer' }
+        },
+        required: ['email', 'password', 'name']
+      },
+      LoginRequest: {
+        type: 'object',
+        properties: {
+          email: { type: 'string', format: 'email', example: 'customer@example.com' },
+          password: { type: 'string', example: 'StrongPass123!' }
+        },
+        required: ['email', 'password']
+      },
+      AuthResponse: {
+        type: 'object',
+        properties: {
+          token: { type: 'string', description: 'Signed HS256 JWT (2h expiry)' },
+          user: { $ref: '#/components/schemas/User' }
+        },
+        required: ['token', 'user']
+      },
       Error: {
         type: 'object',
         properties: {
