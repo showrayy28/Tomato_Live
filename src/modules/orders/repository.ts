@@ -52,6 +52,59 @@ export class OrderRepository {
     return result.rows[0] ?? null;
   }
 
+  /**
+   * Acquires a row-level lock on the order inside an active transaction.
+   * Lock order invariant: always lock orders -> riders.
+   */
+  async lockById(orderId: string, client: PoolClient): Promise<OrderRow | null> {
+    const result = await client.query<OrderRow>(
+      `SELECT id, customer_id, restaurant_id, status, payment_status,
+              total_amount_paise, items, delivery_lat, delivery_lng,
+              assigned_rider_id, created_at, updated_at
+       FROM orders
+       WHERE id = $1
+       FOR UPDATE`,
+      [orderId]
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async findPaymentStatusByOrderId(
+    orderId: string,
+    client: PoolClient
+  ): Promise<PaymentStatus | null> {
+    const result = await client.query<{ status: PaymentStatus }>(
+      `SELECT status
+       FROM payments
+       WHERE order_id = $1
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [orderId]
+    );
+    return result.rows[0]?.status ?? null;
+  }
+
+  async updateStatus(
+    orderId: string,
+    newStatus: OrderStatus,
+    client: PoolClient
+  ): Promise<void> {
+    await client.query(
+      `UPDATE orders
+       SET status = $2, updated_at = now()
+       WHERE id = $1`,
+      [orderId, newStatus]
+    );
+  }
+
+  async insertDispatchOutbox(orderId: string, client: PoolClient): Promise<void> {
+    await client.query(
+      `INSERT INTO dispatch_outbox (order_id)
+       VALUES ($1)`,
+      [orderId]
+    );
+  }
+
   async findRestaurantLocation(
     restaurantId: string,
     client: PoolClient

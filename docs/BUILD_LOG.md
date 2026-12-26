@@ -522,7 +522,7 @@ docs/CONTEXT.md
 
 #### C07: Idempotent Order Creation ✅
 - **Branch:** `feat/idempotent-orders`
-- **Commit:** Pending merge to `main`
+- **Commit:** `e5854f9` → merged to `main` as `f98c4b3`
 - **Time:** 1.25 hours
 - **Completed:** 26 Dec 2026, 20:56 IST
 
@@ -572,31 +572,80 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/f98c4b3
+
+---
+
+#### C08: Order State Machine and Retrieval ✅
+- **Branch:** `feat/state-machine`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.25 hours
+- **Completed:** 26 Dec 2026, 20:59 IST
+
+**What was built:**
+- Created `src/modules/orders/stateMachine.ts`
+  - Single-source-of-truth `ALLOWED_TRANSITIONS` table (`PLACED → ACCEPTED/CANCELLED`, `ACCEPTED → READY/CANCELLED`, `READY → PICKED_UP/CANCELLED`, `PICKED_UP → DELIVERED`, terminals `DELIVERED`/`CANCELLED` empty)
+  - `validateTransition(from, to)` (`409 ILLEGAL_TRANSITION`) and `requiresSucceededPayment(status)` (`ACCEPTED`, `READY`)
+- Extended `src/modules/orders/types.ts`
+  - Added `OrderDetailResponse`, `OrderIdParamSchema` (strict UUID), and `TransitionOrderStatusSchema` (`status`, optional `reason`)
+- Extended `src/modules/orders/repository.ts`
+  - Added `lockById` (`SELECT ... FOR UPDATE`), `findPaymentStatusByOrderId`, `updateStatus`, and `insertDispatchOutbox`
+- Extended `src/modules/orders/service.ts`
+  - `getOrder(rawOrderId, actor)` — returns order details to participants/admin and uniform `404 ORDER_NOT_FOUND` (not `403`) to unauthorized callers to prevent ID enumeration
+  - `transitionStatus(rawOrderId, rawBody, actor)` — acquires `orders` row lock `FOR UPDATE` inside `withTx`, hides non-participants with `404`, validates transition legality (`409`), enforces actor role & ownership (`403`), enforces `SUCCEEDED` payment on `ACCEPTED`/`READY` (`409 PAYMENT_REQUIRED`), writes `order_events` audit trail (appends refund-due note on paid cancellation), and atomically writes `dispatch_outbox` on `READY`
+- Updated `src/api/routes/orders.ts` and `src/api/routes/docs.ts`
+  - Mounted `GET /api/orders/:id` and `POST /api/orders/:id/status` (both `authenticate`) and updated Swagger `/docs` with paths and schemas (`OrderStatus`, `OrderDetail`, `TransitionOrderStatusRequest`)
+- Created `tests/stateMachine.test.ts`
+  - 10 Vitest + Supertest tests covering participant access, `404` non-participant hiding, malformed UUID `400`, `FOR UPDATE` lock + `PLACED → ACCEPTED → READY` + `dispatch_outbox`, unpaid `409 PAYMENT_REQUIRED`, illegal transitions `409`, rider `READY → PICKED_UP → DELIVERED`, cancellation rules + refund-due audit note, non-participant status `404`, and OpenAPI spec
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 5/5 test files passed, **55/55 tests passed** (`schema.test.ts` 8/8, `auth.test.ts` 18/18, `eval.test.ts` 8/8, `orders.test.ts` 11/11, `stateMachine.test.ts` 10/10)
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres row-lock integration test pending database availability (DEV-001)
+
+**Files Created:**
+```
+src/modules/orders/stateMachine.ts
+tests/stateMachine.test.ts
+```
+
+**Files Modified:**
+```
+src/modules/orders/types.ts
+src/modules/orders/repository.ts
+src/modules/orders/service.ts
+src/api/routes/orders.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C07 - Idempotent Order Creation  
-**Current Progress:** 7/23 commits (30.4%)  
-**Time Spent:** ~7 hours  
-**Time Remaining:** ~19 hours
+**Last Completed:** C08 - Order State Machine and Retrieval  
+**Current Progress:** 8/23 commits (34.8%)  
+**Time Spent:** ~8.25 hours  
+**Time Remaining:** ~17.75 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C08 - Order State Machine & Retrieval (1.25 hours)
+**Next Up:** C09 - Signed Payment Webhook Verification (1 hour)
 
 ---
 
-## 📋 Next Steps (C08)
+## 📋 Next Steps (C09)
 
-**Branch:** `feat/state-machine`  
-**Estimated Time:** 1.25 hours
+**Branch:** `feat/webhook-verification`  
+**Estimated Time:** 1 hour
 
 **To Build:**
-1. Create `src/modules/orders/stateMachine.ts` with single-source-of-truth `ALLOWED_TRANSITIONS` table
-2. Add `GET /api/orders/:id` (participant ownership check → `404`, not `403`, to prevent ID enumeration)
-3. Add `POST /api/orders/:id/status` with `FOR UPDATE` row lock, payment check (`ACCEPTED`/`READY` require `SUCCEEDED`), audit `order_events`, and `dispatch_outbox` insert on `READY`
-4. Update OpenAPI `/docs` and add `tests/stateMachine.test.ts`
+1. Create `src/modules/payments/webhook.ts` — parse `X-Signature: t=<ts>,v1=<hex>`, enforce `|now - t| <= 300s`, compute HMAC-SHA256 on raw UTF-8 bytes (`{t}.{raw}`), verify with `crypto.timingSafeEqual`
+2. Create `src/modules/payments/service.ts` — atomic `withTx`: dedup `payment_events.event_id` (`409` on replay), lock payment/order `FOR UPDATE`, validate non-cancelled & amount match (`422`), mark `SUCCEEDED`, insert `order_events`
+3. Create `src/api/routes/payments.ts` (`POST /api/payments/webhook` with `express.raw` mounted **before** `express.json()` in `src/api/app.ts`)
+4. Update OpenAPI `/docs` and add `tests/webhook.test.ts`
 
 ---
 
@@ -625,10 +674,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 7 | 🟢 On Track |
-| Time | 26h | 7h | 🟢 Ahead |
-| Phase | 2 of 5 | 2 (60%) | 🟢 Good |
-| Tests Passing | All | 45/45 | 🟢 Green |
+| Commits | 23 | 8 | 🟢 On Track |
+| Time | 26h | 8.25h | 🟢 Ahead |
+| Phase | 2 of 5 | 2 (80%) | 🟢 Good |
+| Tests Passing | All | 55/55 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1034,8 +1083,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 20:56 IST  
-**Next Build Session:** C08 - Order State Machine & Retrieval
+**Last Updated:** 26 Dec 2026, 20:59 IST  
+**Next Build Session:** C09 - Signed Payment Webhook Verification
 
 ---
 
