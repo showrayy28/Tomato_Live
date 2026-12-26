@@ -8,6 +8,8 @@ import {
   riderHeartbeatKey,
   riderLocationKey,
 } from '../../redis/keys.js';
+import { calculateEta } from '../tracking/eta.js';
+import { getRiderActiveOrders, publishOrderEvent } from '../tracking/publisher.js';
 
 export {
   HEARTBEAT_TTL_SECONDS,
@@ -110,6 +112,32 @@ export async function updateRiderLocation(
   for (const [err] of results) {
     if (err) {
       throw err;
+    }
+  }
+
+  // Hot/cold split: fan out location + recalculated ETA strictly from Redis cache (zero SQL)
+  const activeOrders = await getRiderActiveOrders(riderId);
+  if (activeOrders.length > 0) {
+    const locationPayload: RiderLocationPoint = {
+      lat: input.lat,
+      lng: input.lng,
+      timestamp,
+    };
+
+    for (const order of activeOrders) {
+      await publishOrderEvent(order.order_id, 'location', locationPayload);
+
+      const eta = calculateEta({
+        orderStatus: order.status,
+        restaurant: { lat: order.restaurant_lat, lng: order.restaurant_lng },
+        delivery: { lat: order.delivery_lat, lng: order.delivery_lng },
+        riderLocation: locationPayload,
+        nowMs: timestamp,
+      });
+
+      if (eta) {
+        await publishOrderEvent(order.order_id, 'eta', eta);
+      }
     }
   }
 

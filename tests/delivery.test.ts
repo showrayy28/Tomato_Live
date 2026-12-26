@@ -209,6 +209,13 @@ vi.mock('../src/redis/client.js', () => ({
   createSubscriber: vi.fn(),
 }));
 
+vi.mock('../src/modules/tracking/publisher.js', () => ({
+  publishOrderEvent: vi.fn(async () => {}),
+  cacheRiderActiveOrder: vi.fn(async () => {}),
+  removeRiderActiveOrder: vi.fn(async () => {}),
+  getRiderActiveOrders: vi.fn(async () => []),
+}));
+
 import { PoolClient } from 'pg';
 import { createApp } from '../src/api/app.js';
 import { orderRepository } from '../src/modules/orders/repository.js';

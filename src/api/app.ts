@@ -8,6 +8,7 @@ import { evalRouter } from './routes/eval.js';
 import { ordersRouter } from './routes/orders.js';
 import { paymentsRouter } from './routes/payments.js';
 import { ridersRouter } from './routes/riders.js';
+import { trackingRouter } from './routes/tracking.js';
 
 export function createApp() {
   const app = express();
@@ -38,6 +39,7 @@ export function createApp() {
   // API routes
   app.use('/api/auth', authRouter);
   app.use('/api/eval', evalRouter);
+  app.use('/api/orders', trackingRouter);
   app.use('/api/orders', ordersRouter);
   app.use('/api/riders', ridersRouter);
 

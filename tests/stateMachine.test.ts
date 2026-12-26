@@ -228,6 +228,13 @@ vi.mock('../src/db/transaction.js', () => ({
   withTx: mockWithTx,
 }));
 
+vi.mock('../src/modules/tracking/publisher.js', () => ({
+  publishOrderEvent: vi.fn(async () => {}),
+  cacheRiderActiveOrder: vi.fn(async () => {}),
+  removeRiderActiveOrder: vi.fn(async () => {}),
+  getRiderActiveOrders: vi.fn(async () => []),
+}));
+
 import { createApp } from '../src/api/app.js';
 import { openApiSpec } from '../src/api/routes/docs.js';
 import { signToken } from '../src/utils/jwt.js';

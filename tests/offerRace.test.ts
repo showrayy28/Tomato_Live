@@ -294,6 +294,13 @@ vi.mock('../src/redis/client.js', () => ({
   createSubscriber: vi.fn(),
 }));
 
+vi.mock('../src/modules/tracking/publisher.js', () => ({
+  publishOrderEvent: vi.fn(async () => {}),
+  cacheRiderActiveOrder: vi.fn(async () => {}),
+  removeRiderActiveOrder: vi.fn(async () => {}),
+  getRiderActiveOrders: vi.fn(async () => []),
+}));
+
 import { createApp } from '../src/api/app.js';
 import { openApiSpec } from '../src/api/routes/docs.js';
 import { acceptOffer, expireOffer } from '../src/modules/offers/service.js';

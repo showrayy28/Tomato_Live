@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 3.2  
-**Last Updated:** 26 December 2026 (C15 Complete)  
+**Version:** 3.3  
+**Last Updated:** 26 December 2026 (C16 Complete)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -409,7 +409,7 @@ Why snapshot-first?
 
 ### 4.4 Security (Basic)
 
-**Implemented (as of C15):**
+**Implemented (as of C16):**
 - JWT authentication (`HS256`, 2h expiry, `{ sub, role }`) via `src/utils/jwt.ts`
 - Role-based access control (`customer`, `restaurant`, `rider`, `admin`) via `authenticate` / `requireAuth` and `requireRole` in `src/api/middleware/auth.ts`
 - Password hashing with `bcryptjs` (cost factor 10, 72-byte max) and canonical sorted-key SHA-256 `hashRequest` via `src/utils/crypto.ts`; `password_hash` never returned or logged
@@ -424,11 +424,12 @@ Why snapshot-first?
 - Offer lifecycle, timeout worker & reconciler (`src/modules/offers/service.ts`, `src/worker/timeout.ts`, `src/worker/reconciler.ts`, `src/api/routes/riders.ts`): verbatim `GET /api/riders/:id/offers` (`{ offers: [{ offer_id, order_id }] }`), `accept`/`decline` with strict lock order `orders -> offers -> riders` and wall-clock `clock_timestamp()` check, `reserved_offers -> active_orders` atomic slot move, `23505`/`23514` guards, BullMQ `timeout` consumer, and 5s reconciler expiring overdue offers via `expireOffer()` (no capacity leak) + recovering stuck `READY` orders without duplicate outbox spam
 - Delivery completion & capacity release (`src/modules/orders/repository.ts`, `src/modules/orders/service.ts`): `PICKED_UP -> DELIVERED` locks `orders -> assignments -> riders`, conditionally marks `assignments.status = 'COMPLETED' WHERE status = 'ACTIVE'` (`boolean`), and decrements `riders.active_orders` strictly once (same guard applied to `CANCELLED`)
 - Dispatch simulator (`scripts/simulator.ts`, `package.json` `"simulator"` script, `tests/simulator.test.ts`): strict TS CLI driving only public endpoints (`eval/actors`, `auth/login`, `riders/:id/location`, `orders`, signed `payments/webhook`, `orders/:id/status`, `riders/:id/offers`, `accept`), `p50`/`p95` dispatch latency percentiles, and SQL invariant checks (duplicate assignments + rider capacity) with honest `SKIPPED` state when DB unavailable
+- Real-time SSE tracking & ETA (`src/utils/haversine.ts`, `src/modules/tracking/{eta,publisher,sse}.ts`, `src/api/routes/tracking.ts`): verbatim `GET /api/orders/:id/track` (`text/event-stream`), JSON `404` ownership check before headers, dedicated `createSubscriber()` subscribed before immediate `snapshot`, 15s `: keepalive`, Redis-only hot-path fan-out (`rider:{id}:active_orders`), 2-leg pre-pickup vs 1-leg post-pickup Haversine ETA (`is_approximate: true`, `null` when stale/missing/terminal)
 - Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
 - Secrets validated at startup from environment variables (`src/config.ts`)
 
-**Planned (C16–C18):**
-- Real-time SSE tracking (C16), AI support (C17), and optional rate limiting (C18)
+**Planned (C17–C18):**
+- AI support assistant with tool calling & fallback (C17), and optional rate limiting (C18)
 
 **NOT implemented (out of scope):**
 - HTTPS termination (delegated to hosting platform)
