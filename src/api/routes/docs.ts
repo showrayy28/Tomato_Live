@@ -497,6 +497,73 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/payments/webhook': {
+      post: {
+        tags: ['Payments'],
+        summary: 'Verify and process signed payment webhook',
+        description:
+          'Verifies HMAC-SHA256 signature over raw UTF-8 bytes formatted as "<t>.<rawBody>" using X-Signature: t=<unix_seconds>,v1=<hex_hmac> with a 5-minute replay window and crypto.timingSafeEqual. Rejections roll back atomically leaving no database trace.',
+        parameters: [
+          {
+            in: 'header',
+            name: 'X-Signature',
+            required: true,
+            schema: { type: 'string', example: 't=1700000000,v1=<64-hex-chars>' },
+            description: 'HMAC-SHA256 signature header with Unix timestamp'
+          }
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/PaymentWebhookRequest' }
+            }
+          }
+        },
+        responses: {
+          '200': {
+            description: 'Webhook verified and applied',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/PaymentWebhookResponse' }
+              }
+            }
+          },
+          '400': {
+            description: 'Invalid JSON or validation error',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or stale signature',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '409': {
+            description: 'Duplicate webhook event_id',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '422': {
+            description: 'Order missing/cancelled, payment missing, or amount mismatch',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
     }
   },
   components: {
@@ -714,6 +781,27 @@ export const openApiSpec = {
           reason: { type: 'string', maxLength: 300, example: 'Restaurant ran out of stock' }
         },
         required: ['status']
+      },
+      PaymentWebhookRequest: {
+        type: 'object',
+        properties: {
+          event_id: { type: 'string', example: 'evt_01JXYZ123' },
+          order_id: { type: 'string', format: 'uuid' },
+          amount_paise: { type: 'integer', minimum: 1, example: 24950 },
+          amount: { type: 'number', exclusiveMinimum: 0, example: 249.5, description: 'Alternative to amount_paise (in rupees)' },
+          status: { type: 'string', enum: ['SUCCEEDED', 'FAILED'], default: 'SUCCEEDED' }
+        },
+        required: ['event_id', 'order_id']
+      },
+      PaymentWebhookResponse: {
+        type: 'object',
+        properties: {
+          received: { type: 'boolean', example: true },
+          event_id: { type: 'string' },
+          order_id: { type: 'string', format: 'uuid' },
+          payment_status: { type: 'string', enum: ['SUCCEEDED', 'FAILED'] }
+        },
+        required: ['received', 'event_id', 'order_id', 'payment_status']
       },
       Error: {
         type: 'object',
