@@ -1081,7 +1081,7 @@ docs/CONTEXT.md
 
 #### Evaluator Contract Compatibility & Free-Tier Deploy (`fix/eval-contract-compat`) ✅
 - **Branch:** `fix/eval-contract-compat`
-- **Commit:** Pending merge to `main`
+- **Commit:** `7d5eb7d` → merged to `main` as `18076fe`
 - **Completed:** 27 Dec 2026, 00:21 IST
 
 **What was fixed:**
@@ -1098,12 +1098,59 @@ docs/CONTEXT.md
 
 ---
 
+### Phase 5: Hardening & Bonus Features
+
+#### C18: Redis Lua Sliding-Window Rate Limiting (B1) ✅
+- **Branch:** `feat/rate-limiting`
+- **Commit:** Pending merge to `main`
+- **Time:** 0.5 hours
+- **Completed:** 27 Dec 2026, 00:25 IST
+
+**What was built:**
+- Extended `src/redis/keys.ts` with `rateLimitKey(scope, identity)` (`ratelimit:{scope}:{identity}`)
+- Created `src/redis/scripts/ratelimit.lua` — atomic sliding-window Lua script using Redis server `TIME`, `ZREMRANGEBYSCORE`, `ZCARD`, `ZRANGE`, `ZADD`, `PEXPIRE`, returning `{ allowed (1|0), retry_after_seconds }`
+- Created `src/api/middleware/ratelimit.ts`
+  - Flag-gated by `config.RATE_LIMITING_ENABLED` (complete no-op when `false`)
+  - Loads `ratelimit.lua` cleanly under both `tsx` (`src/`) and compiled `node dist/api/server.js`
+  - Always exempts `/api/eval/*`, `/health`, `/ready`, `/docs`, and `/api/payments/webhook`
+  - Keyed by `req.user.sub` (fallback `req.ip`), returns uniform `429 RATE_LIMITED` + `Retry-After` header, fails open with warning log on transient Redis errors
+  - Simulator-safe defaults (`RATE_LIMIT_CONFIGS`): `orders` `60/60s`, `location` `60/60s`, `support` `30/60s`, `auth` `300/60s`
+- Wired into `src/api/routes/{orders,riders,support,auth}.ts` and documented `429` + `Retry-After` in `src/api/routes/docs.ts`
+- Created `tests/ratelimit.test.ts` (6 tests: Lua script check, flag-off no-op, burst `429` + `Retry-After` + window recovery + per-user isolation, all exemptions, fail-open Redis error, simulator-safe limits + OpenAPI `429`)
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — **16/16 test files passed, 130/130 tests passed** (`Duration 12.97s`)
+- ✅ Zero TypeScript `any` types across `src/`, `scripts/`, and `tests/`
+
+**Files Created:**
+```
+src/redis/scripts/ratelimit.lua
+src/api/middleware/ratelimit.ts
+tests/ratelimit.test.ts
+```
+
+**Files Modified:**
+```
+src/redis/keys.ts
+src/api/routes/orders.ts
+src/api/routes/riders.ts
+src/api/routes/support.ts
+src/api/routes/auth.ts
+src/api/routes/docs.ts
+README.md
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
+---
+
 ## 🚧 Current Status
 
-**Last Completed:** C17 - AI Support Assistant & Pre-Deploy Audit Fixes (**All Mandatory M1–M7 Complete! 🎉**)  
-**Current Progress:** 17/23 commits (73.9%)  
-**Time Spent:** ~18.75 hours  
-**Time Remaining:** ~7.25 hours (optional bonuses + docs/release)
+**Last Completed:** C18 - Redis Lua Sliding-Window Rate Limiting (Bonus B1)  
+**Current Progress:** 18/23 commits (78.3%)  
+**Time Spent:** ~19.25 hours  
+**Time Remaining:** Live deploy + real simulator evidence + C21/C23 release
 
 **Deployment Status:** ⏳ Ready for Render.com deploy (single-service free-tier or split API+worker)
 
@@ -1145,10 +1192,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 17 | 🟢 On Track |
-| Time | 26h | 18.75h | 🟢 Ahead |
-| Phase | 4 of 5 | 4 (100% ✅) | 🟢 Good |
-| Tests Passing | All | 124/124 | 🟢 Green |
+| Commits | 23 | 18 | 🟢 On Track |
+| Time | 26h | 19.25h | 🟢 Ahead |
+| Phase | 5 of 5 | 5 (B1 Done) | 🟢 Good |
+| Tests Passing | All | 130/130 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1554,8 +1601,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:40 IST  
-**Next Build Session:** C18 (Optional Rate Limiting) / C21 (ARCHITECTURE.md & AI_USAGE.md) / C23 (Release & Deploy)
+**Last Updated:** 27 Dec 2026, 00:25 IST  
+**Next Build Session:** Live Render Deploy + Real Simulator Run (`npm run simulator`) → C21/C23 Release
 
 ---
 

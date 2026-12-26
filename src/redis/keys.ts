@@ -23,3 +23,7 @@ export function orderEventsChannel(orderId: string): string {
 export function offeredRiderKey(orderId: string, riderId: string): string {
   return `dispatch:offered:${orderId}:${riderId}`;
 }
+
+export function rateLimitKey(scope: string, identity: string): string {
+  return `ratelimit:${scope}:${identity}`;
+}

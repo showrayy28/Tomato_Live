@@ -134,6 +134,13 @@ export const openApiSpec = {
                 schema: { $ref: '#/components/schemas/Error' }
               }
             }
+          },
+          '429': {
+            description: 'Rate limit exceeded (when RATE_LIMITING_ENABLED=true)',
+            headers: {
+              'Retry-After': { schema: { type: 'integer', example: 12 }, description: 'Seconds until retry' }
+            },
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
           }
         }
       }
@@ -179,6 +186,13 @@ export const openApiSpec = {
                 schema: { $ref: '#/components/schemas/Error' }
               }
             }
+          },
+          '429': {
+            description: 'Rate limit exceeded (when RATE_LIMITING_ENABLED=true)',
+            headers: {
+              'Retry-After': { schema: { type: 'integer', example: 12 }, description: 'Seconds until retry' }
+            },
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
           }
         }
       }
@@ -361,6 +375,13 @@ export const openApiSpec = {
                 schema: { $ref: '#/components/schemas/Error' }
               }
             }
+          },
+          '429': {
+            description: 'Rate limit exceeded (when RATE_LIMITING_ENABLED=true)',
+            headers: {
+              'Retry-After': { schema: { type: 'integer', example: 12 }, description: 'Seconds until retry' }
+            },
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
           }
         }
       }
@@ -668,6 +689,13 @@ export const openApiSpec = {
                 schema: { $ref: '#/components/schemas/Error' }
               }
             }
+          },
+          '429': {
+            description: 'Rate limit exceeded (when RATE_LIMITING_ENABLED=true)',
+            headers: {
+              'Retry-After': { schema: { type: 'integer', example: 12 }, description: 'Seconds until retry' }
+            },
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
           }
         }
       }
@@ -856,6 +884,13 @@ export const openApiSpec = {
           },
           '404': {
             description: 'Order not found or not owned by caller',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
+          },
+          '429': {
+            description: 'Rate limit exceeded (when RATE_LIMITING_ENABLED=true)',
+            headers: {
+              'Retry-After': { schema: { type: 'integer', example: 12 }, description: 'Seconds until retry' }
+            },
             content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } }
           }
         }

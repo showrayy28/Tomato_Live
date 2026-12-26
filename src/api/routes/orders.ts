@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { AppError } from '../../errors.js';
 import { orderService } from '../../modules/orders/service.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { RATE_LIMIT_CONFIGS, rateLimit } from '../middleware/ratelimit.js';
 
 export const ordersRouter = Router();
 
@@ -14,6 +15,7 @@ ordersRouter.post(
   '/',
   authenticate,
   requireRole('customer'),
+  rateLimit('orders', RATE_LIMIT_CONFIGS.orders),
   async (req: Request, res: Response): Promise<void> => {
     if (!req.user) {
       throw new AppError(401, 'NO_TOKEN', 'Authentication required');

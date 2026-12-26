@@ -11,6 +11,7 @@ import {
   updateRiderLocation,
 } from '../../modules/riders/location.js';
 import { authenticate, requireRole } from '../middleware/auth.js';
+import { RATE_LIMIT_CONFIGS, rateLimit } from '../middleware/ratelimit.js';
 
 export const ridersRouter = Router();
 
@@ -36,6 +37,7 @@ ridersRouter.post(
   '/:id/location',
   authenticate,
   requireRole('rider'),
+  rateLimit('location', RATE_LIMIT_CONFIGS.location),
   async (req: Request, res: Response): Promise<void> => {
     const riderId = assertSelfRider(req, req.params.id);
     const result = await updateRiderLocation(riderId, req.body);
