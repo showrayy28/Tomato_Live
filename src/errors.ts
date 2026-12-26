@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { ZodError } from 'zod';
 
 // Custom application error class
 export class AppError extends Error {
@@ -36,49 +37,65 @@ export function errorHandler(
     return next(err);
   }
 
+  const requestId = req.id;
+
   // Handle known AppError instances
   if (err instanceof AppError) {
     const response: ErrorResponse = {
       error: {
         code: err.code,
         message: err.message,
-        request_id: (req as any).id,
+        request_id: requestId,
       }
     };
-    
-    if (err.details) {
+
+    if (err.details !== undefined) {
       response.error.details = err.details;
     }
-    
+
     res.status(err.statusCode).json(response);
     return;
   }
 
-  // Handle Zod validation errors
-  if (err.name === 'ZodError') {
+  // Handle Zod v4 validation errors
+  if (err instanceof ZodError) {
     const response: ErrorResponse = {
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Request validation failed',
-        request_id: (req as any).id,
-        details: (err as any).errors
+        request_id: requestId,
+        details: err.issues
       }
     };
-    
+
+    res.status(400).json(response);
+    return;
+  }
+
+  // Handle malformed JSON bodies from express.json()
+  if (err instanceof SyntaxError && 'status' in err && err.status === 400) {
+    const response: ErrorResponse = {
+      error: {
+        code: 'INVALID_JSON',
+        message: 'Malformed JSON request body',
+        request_id: requestId
+      }
+    };
+
     res.status(400).json(response);
     return;
   }
 
   // Handle unexpected errors
-  console.error('❌ Unhandled error:', err);
-  
+  req.log?.error({ err }, 'Unhandled error');
+
   const response: ErrorResponse = {
     error: {
       code: 'INTERNAL_ERROR',
       message: 'An unexpected error occurred',
-      request_id: (req as any).id
+      request_id: requestId
     }
   };
-  
+
   res.status(500).json(response);
 }

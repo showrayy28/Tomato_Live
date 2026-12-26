@@ -1,9 +1,9 @@
 import express from 'express';
-import { config } from '../config.js';
 import { errorHandler } from '../errors.js';
 import { requestIdMiddleware, requestLoggerMiddleware } from './middleware/logging.js';
 import { healthCheck, readinessCheck } from './routes/health.js';
 import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
+import { authRouter } from './routes/auth.js';
 
 export function createApp() {
   const app = express();
@@ -28,8 +28,8 @@ export function createApp() {
   app.use('/docs', swaggerUi.serve);
   app.get('/docs', swaggerUi.setup(openApiSpec, swaggerUiOptions));
 
-  // API routes will be added here as we build features
-  // app.use('/api', apiRouter);
+  // API routes
+  app.use('/api/auth', authRouter);
 
   // Error handler (must be last)
   app.use(errorHandler);
