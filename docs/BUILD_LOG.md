@@ -468,7 +468,7 @@ docs/CONTEXT.md
 
 #### C06: Seed Evaluator Actors ✅
 - **Branch:** `feat/eval-actors`
-- **Commit:** Pending merge to `main`
+- **Commit:** `df6a4d9` → merged to `main` as `27b74c3`
 - **Time:** 1 hour
 - **Completed:** 26 Dec 2026, 20:52 IST
 
@@ -516,32 +516,87 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/27b74c3
+
+---
+
+#### C07: Idempotent Order Creation ✅
+- **Branch:** `feat/idempotent-orders`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.25 hours
+- **Completed:** 26 Dec 2026, 20:56 IST
+
+**What was built:**
+- Extended `src/utils/crypto.ts`
+  - Added deterministic `hashRequest(body)` using recursive sorted-key canonical JSON + SHA-256 hex digest (preserves array order, omits `undefined`)
+- Created `src/modules/orders/types.ts`
+  - `ORDER_STATUSES`, `PAYMENT_STATUSES`, strict response type `OrderSummaryResponse` (`{ id, status, total }`)
+  - Zod v4 `parseCreateOrderInput` accepting tolerant aliases (`restaurant_id`/`restaurantId`, `total`/`amount`/items sum, `delivery {lat, lng}`/`{latitude, longitude}`), rejecting conflicts, and converting rupees → safe integer paise
+  - `IdempotencyKeyHeaderSchema` (trimmed non-empty, max 255 chars)
+- Created `src/modules/orders/repository.ts`
+  - Parameterized raw `pg` SQL repository (`findById`, `findRestaurantLocation`, `tryReserveIdempotencyKey`, `findIdempotencyKey`, `saveIdempotencyResponse`, `createOrder`, `createPendingPayment`, `insertOrderEvent`)
+- Created `src/modules/orders/service.ts`
+  - `OrderService` (constructor DI) with `createOrderIdempotent(customerId, rawKey, rawBody)`
+  - Uses `idempotency_keys(scope, key)` primary-key insert inside `withTx` as the distributed lock
+  - Matching hash replays stored `201 { id, status, total }` (sets `Idempotency-Replayed: true`); changed payload returns `409 IDEMPOTENCY_CONFLICT`; missing restaurant returns `404 RESTAURANT_NOT_FOUND` and rolls back the reserved key
+  - Atomically inserts `PLACED` order, `PENDING` payment, and `PLACED` audit event
+- Created `src/api/routes/orders.ts`
+  - Mounted `POST /api/orders` (`authenticate`, `requireRole('customer')`)
+- Updated `src/api/app.ts` and `src/api/routes/docs.ts`
+  - Wired `/api/orders` router and documented `POST /api/orders`, `Idempotency-Key` header, `CreateOrderRequest`, `OrderSummary`, and `400/401/403/404/409` responses
+- Created `tests/orders.test.ts`
+  - 11 Vitest + Supertest tests with serialized `withTx` rollback mock (per DEV-001)
+  - Covers `hashRequest` determinism, auth `401`/RBAC `403`, missing header `400`, atomic order/payment/event creation in paise, tolerant aliases & items sum & default restaurant coords, **10 parallel identical requests → 1 order / 1 payment / 1 event**, semantic alias replay, payload conflict `409`, per-customer scoping, rollback on `404 RESTAURANT_NOT_FOUND`, and OpenAPI spec
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 4/4 test files passed, **45/45 tests passed** (`schema.test.ts` 8/8, `auth.test.ts` 18/18, `eval.test.ts` 8/8, `orders.test.ts` 11/11)
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres concurrency test still pending database availability (DEV-001)
+
+**Files Created:**
+```
+src/modules/orders/types.ts
+src/modules/orders/repository.ts
+src/modules/orders/service.ts
+src/api/routes/orders.ts
+tests/orders.test.ts
+```
+
+**Files Modified:**
+```
+src/utils/crypto.ts
+src/api/app.ts
+src/api/routes/docs.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C06 - Seed Evaluator Actors  
-**Current Progress:** 6/23 commits (26.1%)  
-**Time Spent:** ~5.75 hours  
-**Time Remaining:** ~20.25 hours
+**Last Completed:** C07 - Idempotent Order Creation  
+**Current Progress:** 7/23 commits (30.4%)  
+**Time Spent:** ~7 hours  
+**Time Remaining:** ~19 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C07 - Idempotent Order Creation (1.25 hours)
+**Next Up:** C08 - Order State Machine & Retrieval (1.25 hours)
 
 ---
 
-## 📋 Next Steps (C07)
+## 📋 Next Steps (C08)
 
-**Branch:** `feat/idempotent-orders`  
+**Branch:** `feat/state-machine`  
 **Estimated Time:** 1.25 hours
 
 **To Build:**
-1. Add recursive sorted-key SHA-256 `hashRequest(body)` helper in `src/utils/crypto.ts`
-2. Create `src/modules/orders/types.ts`, `repository.ts`, `service.ts` with `Idempotency-Key` lock via `idempotency_keys` primary key insert
-3. Insert `orders`, `PENDING` `payments`, and `order_events` inside one `withTx` transaction
-4. Mount `POST /api/orders` (`authenticate`, `requireRole('customer')`) and update OpenAPI `/docs`
-5. Add tests in `tests/orders.test.ts` (10 parallel identical requests → 1 order; changed payload → `409`)
+1. Create `src/modules/orders/stateMachine.ts` with single-source-of-truth `ALLOWED_TRANSITIONS` table
+2. Add `GET /api/orders/:id` (participant ownership check → `404`, not `403`, to prevent ID enumeration)
+3. Add `POST /api/orders/:id/status` with `FOR UPDATE` row lock, payment check (`ACCEPTED`/`READY` require `SUCCEEDED`), audit `order_events`, and `dispatch_outbox` insert on `READY`
+4. Update OpenAPI `/docs` and add `tests/stateMachine.test.ts`
 
 ---
 
@@ -570,10 +625,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 6 | 🟢 On Track |
-| Time | 26h | 5.75h | 🟢 Ahead |
-| Phase | 2 of 5 | 2 (40%) | 🟢 Good |
-| Tests Passing | All | 34/34 | 🟢 Green |
+| Commits | 23 | 7 | 🟢 On Track |
+| Time | 26h | 7h | 🟢 Ahead |
+| Phase | 2 of 5 | 2 (60%) | 🟢 Good |
+| Tests Passing | All | 45/45 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -979,8 +1034,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 20:52 IST  
-**Next Build Session:** C07 - Idempotent Order Creation
+**Last Updated:** 26 Dec 2026, 20:56 IST  
+**Next Build Session:** C08 - Order State Machine & Retrieval
 
 ---
 

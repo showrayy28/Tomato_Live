@@ -5,6 +5,7 @@ import { healthCheck, readinessCheck } from './routes/health.js';
 import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
 import { authRouter } from './routes/auth.js';
 import { evalRouter } from './routes/eval.js';
+import { ordersRouter } from './routes/orders.js';
 
 export function createApp() {
   const app = express();
@@ -32,6 +33,7 @@ export function createApp() {
   // API routes
   app.use('/api/auth', authRouter);
   app.use('/api/eval', evalRouter);
+  app.use('/api/orders', ordersRouter);
 
   // Error handler (must be last)
   app.use(errorHandler);

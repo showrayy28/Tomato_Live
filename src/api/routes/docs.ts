@@ -284,6 +284,86 @@ export const openApiSpec = {
           }
         }
       }
+    },
+    '/api/orders': {
+      post: {
+        tags: ['Orders'],
+        summary: 'Create an order idempotently',
+        description:
+          'Creates a PLACED order, a PENDING payment record, and a PLACED audit event atomically inside one SQL transaction scoped by (customer_id, Idempotency-Key). Repeating with the same key and canonical payload returns the stored 201 response; changing the payload returns 409 IDEMPOTENCY_CONFLICT.',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            in: 'header',
+            name: 'Idempotency-Key',
+            required: true,
+            schema: { type: 'string', minLength: 1, maxLength: 255 },
+            description: 'Client-generated unique key preventing duplicate order creation'
+          }
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/CreateOrderRequest'
+              }
+            }
+          }
+        },
+        responses: {
+          '201': {
+            description: 'Order created (or replayed from stored idempotency response)',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/OrderSummary'
+                }
+              }
+            }
+          },
+          '400': {
+            description: 'Missing Idempotency-Key or validation failed',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '401': {
+            description: 'Missing, invalid, or expired token',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '403': {
+            description: 'Only customers may create orders',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '404': {
+            description: 'Restaurant not found',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          },
+          '409': {
+            description: 'Idempotency-Key reused with different request payload',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/Error' }
+              }
+            }
+          }
+        }
+      }
     }
   },
   components: {
@@ -416,6 +496,56 @@ export const openApiSpec = {
           }
         },
         required: ['customers', 'restaurants', 'riders']
+      },
+      CreateOrderRequest: {
+        type: 'object',
+        properties: {
+          restaurant_id: {
+            type: 'string',
+            format: 'uuid',
+            description: 'Also accepts alias restaurantId'
+          },
+          total: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            example: 249.5,
+            description: 'Order total in rupees (also accepts alias amount or computed from items)'
+          },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', example: 'Margherita Pizza' },
+                quantity: { type: 'integer', minimum: 1, example: 2 },
+                price: { type: 'number', exclusiveMinimum: 0, example: 124.75 }
+              },
+              required: ['name', 'quantity', 'price']
+            }
+          },
+          delivery: {
+            type: 'object',
+            description: 'Optional delivery coordinates (defaults to restaurant location; also accepts latitude/longitude)',
+            properties: {
+              lat: { type: 'number', minimum: -90, maximum: 90, example: 12.9716 },
+              lng: { type: 'number', minimum: -180, maximum: 180, example: 77.5946 }
+            },
+            required: ['lat', 'lng']
+          }
+        }
+      },
+      OrderSummary: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', format: 'uuid' },
+          status: {
+            type: 'string',
+            enum: ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED'],
+            example: 'PLACED'
+          },
+          total: { type: 'number', example: 249.5, description: 'Order total in rupees' }
+        },
+        required: ['id', 'status', 'total']
       },
       Error: {
         type: 'object',
