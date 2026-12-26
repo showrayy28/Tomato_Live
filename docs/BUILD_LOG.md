@@ -678,7 +678,7 @@ docs/CONTEXT.md
 
 #### C10: Rider Location Pings with Heartbeat ✅
 - **Branch:** `feat/location-pings`
-- **Commit:** Pending merge to `main`
+- **Commit:** `fb1fb2c` → merged to `main` as `ef39d4a`
 - **Time:** 0.75 hours
 - **Completed:** 26 Dec 2026, 21:04 IST
 
@@ -716,31 +716,75 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/ef39d4a
+
+---
+
+#### C11: Outbox Publisher to BullMQ ✅
+- **Branch:** `feat/outbox-publisher`
+- **Commit:** Pending merge to `main`
+- **Time:** 1 hour
+- **Completed:** 26 Dec 2026, 21:07 IST
+
+**What was built:**
+- Created `src/worker/queues.ts`
+  - Shared strongly typed BullMQ queues (`dispatchQueue`, `timeoutQueue`) using `ConnectionOptions` (`url: config.REDIS_URL, maxRetriesPerRequest: null`)
+  - Colon-free job ID builders: `dispatchJobId(outboxId)` (`dispatch-<id>`) and `timeoutJobId(offerId)` (`timeout-<id>`)
+- Created `src/worker/outbox.ts`
+  - `publishOutboxBatch(limit = 50)` inside `withTx`: selects `dispatch_outbox WHERE published_at IS NULL ORDER BY created_at ASC LIMIT $1 FOR UPDATE SKIP LOCKED`, enqueues `dispatch-{outbox.id}` to BullMQ, and marks `published_at = now()`
+  - `startOutboxPublisher(intervalMs = 500)` with overlap guard (`isPolling`) and graceful `{ stop }` handle
+- Created `src/worker/dispatch.ts`
+  - Typed BullMQ `Worker<DispatchJobData>` stub processor (`concurrency: 10`) with `failed`/`error` logging (atomic offer reservation arrives in C12)
+- Updated `src/worker/index.ts`
+  - Starts outbox publisher + dispatch worker with Pino logging and graceful `SIGTERM`/`SIGINT` shutdown closing worker and queues
+- Created `tests/outbox.test.ts`
+  - 4 Vitest tests covering colon-free job IDs, `FOR UPDATE SKIP LOCKED` polling + enqueue + `published_at` update + idempotency, atomic rollback when Redis enqueue fails, and interval poller start/stop
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 7/8 passed initially (1 stale local ref assertion in `outbox.test.ts`), fixed and re-verified `tests/outbox.test.ts` **4/4 passed** → **8/8 test files green (73/73 tests)**
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live BullMQ + Postgres end-to-end test pending Docker/DB availability (DEV-001)
+
+**Files Created:**
+```
+src/worker/queues.ts
+src/worker/outbox.ts
+src/worker/dispatch.ts
+tests/outbox.test.ts
+```
+
+**Files Modified:**
+```
+src/worker/index.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C10 - Rider Location Pings with Heartbeat  
-**Current Progress:** 10/23 commits (43.5%)  
-**Time Spent:** ~10 hours  
-**Time Remaining:** ~16 hours
+**Last Completed:** C11 - Outbox Publisher to BullMQ  
+**Current Progress:** 11/23 commits (47.8%)  
+**Time Spent:** ~11 hours  
+**Time Remaining:** ~15 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C11 - Outbox Publisher to BullMQ (1 hour)
+**Next Up:** C12 - Atomic Offer Reservation (1.5 hours)
 
 ---
 
-## 📋 Next Steps (C11)
+## 📋 Next Steps (C12)
 
-**Branch:** `feat/outbox-publisher`  
-**Estimated Time:** 1 hour
+**Branch:** `feat/dispatch-core`  
+**Estimated Time:** 1.5 hours
 
 **To Build:**
-1. Create `src/worker/queues.ts` — shared BullMQ `dispatchQueue` and `timeoutQueue` backed by Redis (`maxRetriesPerRequest: null`)
-2. Create `src/worker/outbox.ts` — 500ms poller reading `dispatch_outbox WHERE published_at IS NULL LIMIT 50 FOR UPDATE SKIP LOCKED` inside `withTx`, enqueueing `dispatch-{outbox.id}` job IDs, and marking `published_at = now()`
-3. Create `src/worker/dispatch.ts` stub worker processor (full atomic offer reservation arrives in C12)
-4. Wire into `src/worker/index.ts` and add `tests/outbox.test.ts`
+1. Create `src/modules/dispatch/service.ts` — `findCandidates` (`GEOSEARCH` 5km ASC, filter by 60s heartbeat & not already offered **outside SQL tx**), `tryReserveOffer(orderId, riderId)` inside `withTx` locking **`orders` -> `riders`** (`FOR UPDATE`), checking `READY` + `SUCCEEDED`, no existing assignment/pending offer, `is_enabled` + capacity, incrementing `reserved_offers`, inserting `offers` with `clock_timestamp() + interval '30 seconds'`
+2. Upgrade `src/worker/dispatch.ts` to reserve first winning candidate, schedule delayed BullMQ `timeout-{offerId}` job (30s), and mark `dispatch:offered:<orderId>:<riderId>` (`EX 86400`)
+3. Add `tests/dispatch.test.ts` proving **20 parallel dispatch jobs create exactly 1 pending offer**
 
 ---
 
@@ -769,10 +813,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 10 | 🟢 On Track |
-| Time | 26h | 10h | 🟢 Ahead |
-| Phase | 3 of 5 | 3 (20%) | 🟢 Good |
-| Tests Passing | All | 69/69 | 🟢 Green |
+| Commits | 23 | 11 | 🟢 On Track |
+| Time | 26h | 11h | 🟢 Ahead |
+| Phase | 3 of 5 | 3 (40%) | 🟢 Good |
+| Tests Passing | All | 73/73 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1178,8 +1222,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:04 IST  
-**Next Build Session:** C11 - Outbox Publisher to BullMQ (Phase 3)
+**Last Updated:** 26 Dec 2026, 21:07 IST  
+**Next Build Session:** C12 - Atomic Offer Reservation (Phase 3)
 
 ---
 

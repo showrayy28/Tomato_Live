@@ -1,7 +1,7 @@
 # Tomato Live: Project Context
 
-**Version:** 2.6  
-**Last Updated:** 26 December 2026 (C10 Complete)  
+**Version:** 2.7  
+**Last Updated:** 26 December 2026 (C11 Complete)  
 **Purpose:** Complete context and background for the Tomato Live delivery dispatch system
 
 ## 1. Project Purpose and Vision
@@ -418,11 +418,12 @@ Why snapshot-first?
 - Idempotent order creation (`POST /api/orders`), participant retrieval (`GET /api/orders/:id` returning `404` for unauthorized callers to prevent enumeration), and state machine transitions (`POST /api/orders/:id/status` under `FOR UPDATE` lock with `ALLOWED_TRANSITIONS`, payment check, `order_events` audit trail, and atomic `dispatch_outbox` insert on `READY`)
 - Signed payment webhook verification (`POST /api/payments/webhook` via `express.raw` mounted before `express.json()`): HMAC-SHA256 on raw UTF-8 bytes, `crypto.timingSafeEqual`, 300s replay window, atomic `payment_events.event_id` dedup (`409`), lock order `orders -> payments`, rollback on `422` errors
 - Hot-path rider GPS pings (`POST /api/riders/:id/location`) in `src/modules/riders/location.ts` + `src/api/routes/riders.ts`: rider role & self-ownership (`403`), zero Postgres writes, atomic Redis pipeline (`GEOADD` lng-first, `EX 60` heartbeat, `EX 90` location hash), returns `202`
+- Outbox publisher & BullMQ queues (`src/worker/{queues,outbox,dispatch,index}.ts`): colon-free `dispatch-<id>`/`timeout-<id>` job IDs, 500ms `FOR UPDATE SKIP LOCKED` poller with overlap guard and rollback safety, graceful `SIGTERM`/`SIGINT` shutdown
 - Uniform error handler (`src/errors.ts`) with strict TypeScript (zero `any`) and `ZodError.issues` support
 - Secrets validated at startup from environment variables (`src/config.ts`)
 
-**Planned (C11–C18):**
-- Outbox publisher, atomic dispatch & offer lifecycle (C11–C14)
+**Planned (C12–C18):**
+- Atomic dispatch offer reservation, accept/decline/timeout & capacity release (C12–C14)
 - Rate limiting (optional bonus C18)
 
 **NOT implemented (out of scope):**
