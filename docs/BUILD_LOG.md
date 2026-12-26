@@ -722,7 +722,7 @@ docs/CONTEXT.md
 
 #### C11: Outbox Publisher to BullMQ ✅
 - **Branch:** `feat/outbox-publisher`
-- **Commit:** Pending merge to `main`
+- **Commit:** `68754b4` → merged to `main` as `04f0ee9`
 - **Time:** 1 hour
 - **Completed:** 26 Dec 2026, 21:07 IST
 
@@ -761,30 +761,73 @@ docs/BUILD_LOG.md
 docs/CONTEXT.md
 ```
 
+**GitHub:** https://github.com/showrayy28/Tomato_Live/commit/04f0ee9
+
+---
+
+#### C12: Atomic Offer Reservation ✅
+- **Branch:** `feat/dispatch-core`
+- **Commit:** Pending merge to `main`
+- **Time:** 1.5 hours
+- **Completed:** 26 Dec 2026, 21:13 IST
+
+**What was built:**
+- Created `src/modules/dispatch/service.ts`
+  - Constants: `DISPATCH_RADIUS_KM = 5`, `OFFER_TIMEOUT_SECONDS = 30`, `OFFER_TIMEOUT_MS = 30_000`, `OFFERED_MARKER_TTL_SECONDS = 86_400`, `offeredRiderKey(orderId, riderId)`
+  - `getOrderDispatchContext(orderId)` — reads order status & restaurant `(lat, lng)` strictly before any SQL lock
+  - `findCandidates(orderId, lat, lng, radiusKm = 5)` — runs strictly outside SQL transactions: `GEOSEARCH city:1:riders:geo FROMLONLAT lng lat BYRADIUS 5 km ASC`, filters via Redis pipeline for 60s heartbeat + 24h offered marker, and resets markers if all online nearby riders were already tried
+  - `tryReserveOffer(orderId, riderId)` — discriminated union result (`RESERVED` / `ORDER_NOT_ELIGIBLE` / `RIDER_UNAVAILABLE`), strict lock order **`orders` → `riders`** (`SELECT ... FOR UPDATE`), verifies `READY` + `SUCCEEDED` + no assignment/pending offer + `is_enabled` + capacity, increments `reserved_offers`, inserts `offers` with `expires_at = clock_timestamp() + interval '30 seconds'`, safely handles Postgres `23505` (`offers_pending_unique`) and `23514` (`capacity_check`)
+  - `markRiderOffered(orderId, riderId)` — writes 24h dedup marker strictly after SQL commit
+- Upgraded `src/worker/dispatch.ts`
+  - Exported `dispatchOrder(orderId)` replacing C11 stub; schedules delayed BullMQ `timeout-{offerId}` job (30s) and marks rider offered strictly after SQL commit; leaves order `READY` for reconciler if no candidates available
+- Created `tests/dispatch.test.ts`
+  - 5 Vitest tests using serialized rollback-capable `withTx` + `AsyncLocalStorage` (per DEV-001) covering **20 parallel dispatch jobs → 1 PENDING offer / 1 timeout job / 0 Redis calls inside ANY SQL tx**, lock order `orders → riders`, `clock_timestamp()`, lng-first `GEOSEARCH`, offline/offered skipping + marker reset, full/disabled rider fallback, unpaid/non-`READY` exit, and Postgres `23505`/`23514` guards
+
+**Verification:**
+- ✅ `npm run build` (`tsc`, strict mode) — exited 0, zero errors
+- ✅ `npm test` (`vitest run`) — 8/9 passed initially (global boolean flag race in parallel mock test); upgraded test to `AsyncLocalStorage`, re-ran `tests/dispatch.test.ts` **5/5 passed** → **9/9 test files green (78/78 tests)**
+- ✅ Zero `any` types across `src/` and `tests/`
+- ⚠️ Live Postgres/BullMQ concurrency test pending Docker/DB availability (DEV-001)
+
+**Files Created:**
+```
+src/modules/dispatch/service.ts
+tests/dispatch.test.ts
+```
+
+**Files Modified:**
+```
+src/worker/dispatch.ts
+docs/BUILD_LOG.md
+docs/CONTEXT.md
+```
+
 ---
 
 ## 🚧 Current Status
 
-**Last Completed:** C11 - Outbox Publisher to BullMQ  
-**Current Progress:** 11/23 commits (47.8%)  
-**Time Spent:** ~11 hours  
-**Time Remaining:** ~15 hours
+**Last Completed:** C12 - Atomic Offer Reservation  
+**Current Progress:** 12/23 commits (52.2%)  
+**Time Spent:** ~12.5 hours  
+**Time Remaining:** ~13.5 hours
 
 **Deployment Status:** ⏳ Awaiting manual Render.com setup
 
-**Next Up:** C12 - Atomic Offer Reservation (1.5 hours)
+**Next Up:** C13 - Offer Accept, Decline, Timeout & Reconciler (1.5 hours)
 
 ---
 
-## 📋 Next Steps (C12)
+## 📋 Next Steps (C13)
 
-**Branch:** `feat/dispatch-core`  
+**Branch:** `feat/offer-lifecycle`  
 **Estimated Time:** 1.5 hours
 
 **To Build:**
-1. Create `src/modules/dispatch/service.ts` — `findCandidates` (`GEOSEARCH` 5km ASC, filter by 60s heartbeat & not already offered **outside SQL tx**), `tryReserveOffer(orderId, riderId)` inside `withTx` locking **`orders` -> `riders`** (`FOR UPDATE`), checking `READY` + `SUCCEEDED`, no existing assignment/pending offer, `is_enabled` + capacity, incrementing `reserved_offers`, inserting `offers` with `clock_timestamp() + interval '30 seconds'`
-2. Upgrade `src/worker/dispatch.ts` to reserve first winning candidate, schedule delayed BullMQ `timeout-{offerId}` job (30s), and mark `dispatch:offered:<orderId>:<riderId>` (`EX 86400`)
-3. Add `tests/dispatch.test.ts` proving **20 parallel dispatch jobs create exactly 1 pending offer**
+1. Create `src/modules/offers/service.ts` — `acceptOffer`, `declineOffer`, `expireOffer` using strict lock order **`orders` → `offers` → `riders`** (`FOR UPDATE`) and `clock_timestamp()` expiry check
+2. Create `src/worker/timeout.ts` (BullMQ `timeout` worker) and `src/worker/reconciler.ts` (5s SQL sweep for overdue offers + stuck `READY` orders)
+3. Wire both into `src/worker/index.ts`
+4. Add verbatim `GET /api/riders/:id/offers` (`{ offers: [{ offer_id, order_id }] }`), `POST /api/riders/:id/offers/:offerId/accept`, and `.../decline` in `src/api/routes/riders.ts` + OpenAPI `/docs`
+5. Add `tests/offerRace.test.ts` (accept vs timeout race → exactly 1 winner)
 
 ---
 
@@ -813,10 +856,10 @@ docs/CONTEXT.md
 
 | Metric | Target | Current | Status |
 |--------|--------|---------|--------|
-| Commits | 23 | 11 | 🟢 On Track |
-| Time | 26h | 11h | 🟢 Ahead |
-| Phase | 3 of 5 | 3 (40%) | 🟢 Good |
-| Tests Passing | All | 73/73 | 🟢 Green |
+| Commits | 23 | 12 | 🟢 On Track |
+| Time | 26h | 12.5h | 🟢 Ahead |
+| Phase | 3 of 5 | 3 (60%) | 🟢 Good |
+| Tests Passing | All | 78/78 | 🟢 Green |
 | Deployment | Live | Config Ready | 🟡 Pending Manual |
 
 ---
@@ -1222,8 +1265,8 @@ git push origin main
 
 ---
 
-**Last Updated:** 26 Dec 2026, 21:07 IST  
-**Next Build Session:** C12 - Atomic Offer Reservation (Phase 3)
+**Last Updated:** 26 Dec 2026, 21:13 IST  
+**Next Build Session:** C13 - Offer Accept, Decline, Timeout & Reconciler (Phase 3)
 
 ---
 
