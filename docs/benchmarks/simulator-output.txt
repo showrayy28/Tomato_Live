@@ -1,0 +1,30 @@
+> tomato-live@1.0.0 simulator
+> tsx scripts/simulator.ts --base-url https://tomato-live-api-txwt.onrender.com --riders 100 --orders 300 --duration 120
+
+=== Tomato Live Dispatch Simulator Report ===
+Commit: 700bce3
+Environment: production (Render)
+Base URL: https://tomato-live-api-txwt.onrender.com
+Config: riders=100, orders=300, duration=120s, ignore_rate=0.3
+Elapsed: 397.15s
+--- Throughput ---
+Orders created: 246
+Orders paid: 237
+Orders ready: 205
+Offers accepted: 207
+Offers ignored: 81
+Orders delivered: 150
+Errors: 4627
+--- Dispatch Latency ---
+Samples: 204
+p50: 9782 ms
+p95: 77670 ms
+--- SQL Invariants ---
+Duplicate assignments: 0
+Capacity violations: 0
+--- Error Samples (max 5) ---
+- fetch failed
+- fetch failed
+- fetch failed
+- fetch failed
+- fetch failed
