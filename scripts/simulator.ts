@@ -344,6 +344,33 @@ function defaultSleep(ms: number): Promise<void> {
   });
 }
 
+const MAX_ERROR_SAMPLE_LENGTH = 200;
+
+/**
+ * Strips style/script blocks and HTML tags, collapses whitespace, and caps length
+ * so proxy HTML error pages never bloat simulator reports.
+ */
+export function sanitizeErrorSample(
+  raw: string,
+  maxLength: number = MAX_ERROR_SAMPLE_LENGTH
+): string {
+  const withoutBlocks = raw
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ');
+  const cleaned = withoutBlocks
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned.length <= maxLength) {
+    return cleaned;
+  }
+  if (maxLength <= 3) {
+    return cleaned.slice(0, maxLength);
+  }
+  return `${cleaned.slice(0, maxLength - 3)}...`;
+}
+
 async function postJson<T>(
   fetchImpl: typeof fetch,
   url: string,
@@ -361,7 +388,9 @@ async function postJson<T>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`POST ${url} failed with ${response.status}: ${text}`);
+    throw new Error(
+      `POST ${url} failed with ${response.status}: ${sanitizeErrorSample(text)}`
+    );
   }
 
   return (await response.json()) as T;
@@ -379,7 +408,9 @@ async function getJson<T>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`GET ${url} failed with ${response.status}: ${text}`);
+    throw new Error(
+      `GET ${url} failed with ${response.status}: ${sanitizeErrorSample(text)}`
+    );
   }
 
   return (await response.json()) as T;
@@ -421,7 +452,7 @@ export function formatSimulatorReport(report: SimulatorReport): string {
   if (report.errorSamples.length > 0) {
     lines.push('--- Error Samples (max 5) ---');
     for (const sample of report.errorSamples) {
-      lines.push(`- ${sample}`);
+      lines.push(`- ${sanitizeErrorSample(sample)}`);
     }
   }
 
@@ -452,7 +483,8 @@ export async function runSimulation(
   const recordError = (err: unknown): void => {
     errors += 1;
     if (errorSamples.length < 5) {
-      errorSamples.push(err instanceof Error ? err.message : String(err));
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      errorSamples.push(sanitizeErrorSample(rawMessage));
     }
   };
 

@@ -10,6 +10,7 @@ import {
   parseCliArgs,
   resolveEnvironmentLabel,
   runSimulation,
+  sanitizeErrorSample,
 } from '../scripts/simulator.js';
 import { verifyWebhookSignature } from '../src/modules/payments/webhook.js';
 
@@ -325,5 +326,49 @@ describe('C15: Dispatch Simulator', () => {
 
     expect(text).toContain('Status: SKIPPED (--skip-db-check flag set)');
     expect(text).not.toContain('Duplicate assignments: 0');
+  });
+
+  it('strips HTML/style blocks, collapses whitespace, and caps error samples at 200 chars', () => {
+    const html502 = `<!DOCTYPE html><html><head><style>@font-face { src: url("data:font/woff2;base64,${'A'.repeat(400)}"); }</style><script>alert(1)</script></head><body>  <h1>502   Bad\nGateway</h1>   <p>${'x'.repeat(260)}</p></body></html>`;
+    const cleaned = sanitizeErrorSample(html502);
+
+    expect(cleaned).not.toContain('<');
+    expect(cleaned).not.toContain('font-face');
+    expect(cleaned).not.toContain('alert(1)');
+    expect(cleaned).toContain('502 Bad Gateway');
+    expect(cleaned.length).toBeLessThanOrEqual(200);
+    expect(cleaned.endsWith('...')).toBe(true);
+
+    const reportText = formatSimulatorReport({
+      commitHash: 'abc9999',
+      environment: 'production (Render)',
+      baseUrl: 'https://tomato-live-api-txwt.onrender.com',
+      options: {
+        riders: 10,
+        orders: 10,
+        durationSeconds: 30,
+        restaurants: 1,
+        customers: 1,
+        ignoreRate: 0.3,
+      },
+      ordersCreated: 10,
+      ordersPaid: 10,
+      ordersReady: 10,
+      offersAccepted: 7,
+      offersIgnored: 3,
+      ordersDelivered: 7,
+      errors: 1,
+      errorSamples: [html502],
+      dispatchLatencyMs: { samples: 7, p50: 250, p95: 900 },
+      invariants: { status: 'CHECKED', duplicateAssignments: 0, capacityViolations: 0 },
+      elapsedSeconds: 32.1,
+    });
+
+    const sampleLine = reportText
+      .split('\n')
+      .find((line) => line.startsWith('- '));
+    expect(sampleLine).toBeDefined();
+    expect(sampleLine!.slice(2).length).toBeLessThanOrEqual(200);
+    expect(sampleLine).not.toContain('<!DOCTYPE');
   });
 });
