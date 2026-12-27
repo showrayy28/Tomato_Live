@@ -1,4 +1,5 @@
 import { Job, Worker } from 'bullmq';
+import { config } from '../config.js';
 import { logger } from '../api/middleware/logging.js';
 import { expireOffer } from '../modules/offers/service.js';
 import {
@@ -30,7 +31,7 @@ export function startTimeoutWorker(): Worker<TimeoutJobData> {
     },
     {
       connection: bullmqConnection,
-      concurrency: 10,
+      concurrency: config.WORKER_CONCURRENCY,
     }
   );
 
