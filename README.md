@@ -11,7 +11,7 @@
 [![BullMQ](https://img.shields.io/badge/BullMQ-6.9-1F2937?style=flat-square)](./src/worker/queues.ts)
 [![Live API](https://img.shields.io/badge/Live%20API-Render%20Singapore-0F766E?style=flat-square)](https://tomato-live-api-txwt.onrender.com/ready)
 
-**[Live API](https://tomato-live-api-txwt.onrender.com)** &nbsp;·&nbsp; **[API Docs](https://tomato-live-api-txwt.onrender.com/docs)** &nbsp;·&nbsp; **[Architecture](./ARCHITECTURE.md)** &nbsp;·&nbsp; **[AI Usage](./docs/AI_USAGE.md)**
+**[Live API](https://tomato-live-api-txwt.onrender.com/ready)** &nbsp;·&nbsp; **[API Docs](https://tomato-live-api-txwt.onrender.com/docs)** &nbsp;·&nbsp; **[Architecture](./ARCHITECTURE.md)** &nbsp;·&nbsp; **[AI Usage](./docs/AI_USAGE.md)**
 
 [Evaluator guide](#evaluator-guide) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Guarantees](#guarantees) &nbsp;|&nbsp; [Evidence](#evidence) &nbsp;|&nbsp; [Run it](#run-it) &nbsp;|&nbsp; [Limitations](#limitations)
 
