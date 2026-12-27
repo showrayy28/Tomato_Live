@@ -29,9 +29,9 @@ services:
           property: connectionString
       - key: JWT_SECRET
         generateValue: true
-      # Official contest env var (legacy WEBHOOK_SECRET also accepted by src/config.ts)
+      # Official webhook HMAC secret managed in Render dashboard (prevents Blueprint overwrite)
       - key: PAYMENT_WEBHOOK_SECRET
-        generateValue: true
+        sync: false
       - key: ENABLE_EVAL_HOOKS
         value: true
       # Free-tier single-service mode: runs API + BullMQ workers inside one ₹0 process.
