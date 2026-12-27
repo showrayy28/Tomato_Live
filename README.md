@@ -1,4 +1,8 @@
-# Tomato Live
+<div align="center">
+
+<img src="./docs/assets/banner.svg" alt="Tomato Live: order dispatch and live tracking backend" width="100%">
+
+<br>
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?style=flat-square)](./tsconfig.json)
 [![Express](https://img.shields.io/badge/Express-5.3-000000?style=flat-square)](./package.json)
@@ -7,26 +11,98 @@
 [![BullMQ](https://img.shields.io/badge/BullMQ-6.9-1F2937?style=flat-square)](./src/worker/queues.ts)
 [![Live API](https://img.shields.io/badge/Live%20API-Render%20Singapore-0F766E?style=flat-square)](https://tomato-live-api-txwt.onrender.com/ready)
 
-[Live API](https://tomato-live-api-txwt.onrender.com) · [Swagger `/docs`](https://tomato-live-api-txwt.onrender.com/docs) · [Architecture](./ARCHITECTURE.md) · [Benchmarks](#benchmarks) · [Quick Start](#quick-start)
+**[Live API](https://tomato-live-api-txwt.onrender.com)** &nbsp;·&nbsp; **[API Docs](https://tomato-live-api-txwt.onrender.com/docs)** &nbsp;·&nbsp; **[Architecture](./ARCHITECTURE.md)** &nbsp;·&nbsp; **[AI Usage](./docs/AI_USAGE.md)**
 
-Tomato Live is a single-city food delivery dispatch and live order tracking backend built with Node.js, TypeScript, Express 5, PostgreSQL (`pg`), Redis (`ioredis`), and BullMQ. Authoritative lifecycle state resides in PostgreSQL under hard relational constraints and deterministic row locking, while high-frequency rider GPS ingestion, Pub/Sub fan-out, rate limiting, and delayed offer timeouts run on Redis.
+[Evaluator guide](#evaluator-guide) &nbsp;|&nbsp; [How it works](#how-it-works) &nbsp;|&nbsp; [Guarantees](#guarantees) &nbsp;|&nbsp; [Evidence](#evidence) &nbsp;|&nbsp; [Run it](#run-it) &nbsp;|&nbsp; [Limitations](#limitations)
 
-```mermaid
-flowchart LR
-    Clients["Clients (HTTP / JWT)"] --> API["Express 5 API"]
-    Gateway["Payment Webhook"] -->|"Raw HMAC"| API
-    API -->|"SQL / Row Locks"| PG[("PostgreSQL (Supabase)")]
-    API -->|"GEOADD / Lua Limit"| Redis[("Redis (noeviction)")]
-    PG -->|"dispatch_outbox (500ms)"| Worker["BullMQ Dispatch & Timeout Workers"]
-    Worker -->|"30s Timeout / Reconciler (5s)"| Redis
-    Worker -->|"Atomic Reserve / Expire"| PG
-    Redis -->|"Pub/Sub order:{id}:events"| SSE["SSE /api/orders/:id/track"]
-    SSE --> Clients
+</div>
+
+---
+
+Tomato Live is the backend for a single-city food delivery service. A customer orders and pays, the restaurant prepares, the nearest free rider gets a 30-second offer, and the customer follows the rider live with an ETA.
+
+It is built with Node.js, TypeScript, Express 5, PostgreSQL, Redis and BullMQ. **PostgreSQL decides** everything that must be correct. **Redis carries** what changes every few seconds.
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### Safe dispatch
+Row locks plus database constraints stop double assignment and over-capacity.
+
+</td>
+<td width="33%" valign="top">
+
+### Live tracking
+Redis GEO for rider pings, Server-Sent Events for status, location and ETA.
+
+</td>
+<td width="33%" valign="top">
+
+### Trusted payments
+Signed webhooks with replay protection gate order acceptance.
+
+</td>
+</tr>
+</table>
+
+## Evaluator guide
+
+| Brief item | Status | Code | Tests |
+| --- | --- | --- | --- |
+| M1 Auth, roles, validation, one error format | Built | [auth](./src/api/middleware/auth.ts), [errors](./src/errors.ts) | [auth](./tests/auth.test.ts) |
+| M2 State machine, idempotent orders | Built | [state machine](./src/modules/orders/stateMachine.ts), [orders](./src/modules/orders/service.ts) | [states](./tests/stateMachine.test.ts), [orders](./tests/orders.test.ts) |
+| M3 Rider locations, 60s offline | Built | [location](./src/modules/riders/location.ts) | [location](./tests/location.test.ts) |
+| M4 Dispatch under concurrency | Built | [dispatch](./src/modules/dispatch/service.ts), [offers](./src/modules/offers/service.ts) | [dispatch](./tests/dispatch.test.ts), [offer race](./tests/offerRace.test.ts) |
+| M5 Live tracking and ETA (SSE) | Built | [tracking](./src/modules/tracking) | [tracking](./tests/tracking.test.ts) |
+| M6 Signed payment webhook | Built | [webhook](./src/modules/payments/webhook.ts) | [webhook](./tests/webhook.test.ts) |
+| M7 AI support and delay reasons | Built; uses a deterministic fallback when no model key is set | [support](./src/modules/support) | [support](./tests/support.test.ts) |
+| G1 Dispatch race tests | Built | [tests](./tests) | [offer race](./tests/offerRace.test.ts) |
+| G2 Simulator | Built; configurable riders and orders | [simulator](./scripts/simulator.ts) | [results](#benchmarks) |
+| Bonus: rate limiting | Built | [Lua script](./src/redis/scripts/ratelimit.lua) | [rate limit](./tests/ratelimit.test.ts) |
+
+The three walkthrough questions are answered in [ARCHITECTURE.md](./ARCHITECTURE.md#walkthrough-answers).
+
+## How it works
+
+### System map
+
+<p align="center"><img src="./docs/assets/architecture.svg" alt="architecture diagram" width="100%"></p>
+
+### Order lifecycle
+
+<p align="center"><img src="./docs/assets/lifecycle.svg" alt="lifecycle diagram" width="100%"></p>
+
+### From ready to assigned
+
+<p align="center"><img src="./docs/assets/dispatch.svg" alt="dispatch diagram" width="100%"></p>
+
+### Order journey through the API
+
+| Step | Who | Call |
+| :-: | --- | --- |
+| 1 | Test harness | `POST /api/eval/actors` returns IDs and tokens |
+| 2 | Customer | `POST /api/orders` with `Idempotency-Key` and `restaurant_id`, `total`, `delivery` |
+| 3 | Payment | `POST /api/payments/webhook` with a signed `payment.succeeded` event |
+| 4 | Restaurant | `POST /api/orders/:id/status` with `ACCEPTED`, then `READY` |
+| 5 | Rider | `GET /api/riders/:id/offers`, then `POST .../offers/:offerId/accept` within 30 s |
+| 6 | Customer | `GET /api/orders/:id/track` (SSE) |
+| 7 | Rider | `POST /api/orders/:id/status` with `PICKED_UP`, then `DELIVERED` |
+
+<details>
+<summary><b>How to sign a webhook (bash)</b></summary>
+
+```bash
+BODY='{"id":"evt_001","type":"payment.succeeded","data":{"order_id":"<order-uuid>","amount":499}}'
+T=$(date +%s)
+SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac "$PAYMENT_WEBHOOK_SECRET" | awk '{print $NF}')
+curl -X POST "$BASE_URL/api/payments/webhook" -H "Content-Type: application/json" \
+  -H "X-Signature: t=$T,v1=$SIG" -d "$BODY"
 ```
 
-Read the full topology, locking order, failure recovery matrix, and scaling path in [ARCHITECTURE.md](./ARCHITECTURE.md).
+</details>
 
-## Core Engineering Guarantees
+## Guarantees
 
 - **Zero double-assignment & capacity safety:** Enforced in PostgreSQL via `UNIQUE(assignments.order_id)`, partial unique index `offers_pending_unique`, and `CHECK(active_orders + reserved_offers <= capacity)` with fixed `orders -> offers -> riders` lock ordering.
 - **Reliable async dispatch:** Transitioning an order to `READY` inserts a `dispatch_outbox` row atomically; a 3-phase 500ms poller enqueues idempotent BullMQ jobs outside SQL locks, schedules 30-second offer timeouts, and recovers stuck state via a 5-second reconciler using `clock_timestamp()`.
@@ -35,7 +111,10 @@ Read the full topology, locking order, failure recovery matrix, and scaling path
 - **Hardened payment webhooks:** Raw UTF-8 HMAC-SHA256 verification (`crypto.timingSafeEqual`) before JSON parsing, 300-second replay window, atomic `event_id` deduplication, exact integer paise validation, and terminal `SUCCEEDED` payment guards.
 - **Grounded AI support & sliding-window rate limiting:** `POST /api/support/ask` enforces ownership (`404`), binds `order_id` server-side across all DB/Redis tools with deterministic fallback, and protects routes via an atomic Redis Lua sliding-window limiter (`429 RATE_LIMITED` + `Retry-After`).
 
-## Feature Status
+> [!TIP]
+> The reasoning behind each one, including what happens when a rider accepts too late, is in the [walkthrough answers](./ARCHITECTURE.md#walkthrough-answers).
+
+### Feature status
 
 | Capability | Status | Key Endpoints / Notes |
 | --- | --- | --- |
@@ -49,13 +128,13 @@ Read the full topology, locking order, failure recovery matrix, and scaling path
 | Redis Lua Rate Limiting | Implemented | Flag-gated via `RATE_LIMITING_ENABLED`; exempts `/api/eval/*`, `/health`, `/ready`, `/docs`, `/api/payments/webhook` |
 | Evaluation Seeding Hook | Implemented | `POST /api/eval/actors` (gated by `ENABLE_EVAL_HOOKS`; count mode returning JWTs and array mode) |
 | Multi-city federation | Out of scope | Single city GEO index (`city:1:riders:geo`) |
-| Surge pricing & dynamic ranking | Out of scope | Flag reserved (`SURGE_ENABLED=false`) |
+| Surge-aware assignment | Out of scope | Flag reserved (`SURGE_ENABLED=false`) |
 | Two-order route batching | Out of scope | Schema table reserved (`route_stops`), flag reserved (`BATCHING_ENABLED=false`) |
 | Web / mobile frontend UI | Out of scope | Backend API and Swagger UI only |
 
-## Live Verification & Benchmarks
+## Evidence
 
-### End-to-End Live Verification (`scripts/verify-live.ts`)
+### Live end-to-end verification
 
 Verified against `https://tomato-live-api-txwt.onrender.com` after aligning `PAYMENT_WEBHOOK_SECRET` in the Render dashboard (`/health` `200`, `/ready` `200` connected):
 
@@ -73,7 +152,10 @@ Verified against `https://tomato-live-api-txwt.onrender.com` after aligning `PAY
 
 <a id="benchmarks"></a>
 
-### Load Simulation Benchmarks (`scripts/simulator.ts`)
+### Load simulation
+
+> [!IMPORTANT]
+> No duplicate assignments or capacity violations were found in either run. The 100-rider burst did **not** complete on the free tier: the report shows 246 of 300 orders created and 4627 request errors.
 
 Both runs executed against live Render (`700bce3`, Singapore free tier, 0.1 vCPU) and Supabase PostgreSQL (Singapore) strictly through public HTTP APIs, with SQL invariants queried directly after drain:
 
@@ -114,9 +196,7 @@ Error Samples: fetch failed (x5)
 
 </details>
 
-<a id="quick-start"></a>
-
-## Quick Start & Reference
+## Run it
 
 <details>
 <summary>Local setup, migrations, build & test commands</summary>
@@ -233,16 +313,22 @@ curl -N http://localhost:3000/api/orders/<order-uuid>/track \
 
 </details>
 
-## AI Usage
+## AI usage
 
 Development used **Google Antigravity**, **Gemini**, and **ChatGPT** for architecture review, implementation workflows, debugging, and documentation. All generated artifacts were manually reviewed and validated via automated tests and live deployment checks. See [docs/AI_USAGE.md](./docs/AI_USAGE.md) for details.
 
-## Known Limitations
+## Limitations
 
+- Surge-aware assignment and two-order batching are not implemented.
+- The 100-rider / 300-order burst did not complete on the free tier (see [benchmarks](#benchmarks)).
 - Single-city Redis GEO index (`city:1:riders:geo`) without geographic sharding.
 - Approximate ETA computed from Haversine distance at a constant 20 km/h rather than road-network traffic data.
 - Single-process free-tier hosting (0.1 vCPU) limits peak concurrent burst throughput; horizontal scaling requires setting `RUN_EMBEDDED_WORKER=false` and deploying dedicated worker replicas as detailed in [ARCHITECTURE.md](./ARCHITECTURE.md).
 
-## License
+---
 
-ISC
+<div align="center">
+
+ISC License &nbsp;·&nbsp; Built by [showrayy28](https://github.com/showrayy28) &nbsp;·&nbsp; [Back to top](#evaluator-guide)
+
+</div>

@@ -2,48 +2,60 @@
 
 Tomato Live is a single-city food delivery dispatch and live tracking backend implemented as a modular TypeScript monolith on Express 5, PostgreSQL (`pg`), Redis (`ioredis`), and BullMQ. Authoritative lifecycle state lives in PostgreSQL under strict relational constraints and deterministic row locking; high-frequency geospatial updates, Pub/Sub fan-out, rate limiting, and delayed job scheduling run on Redis.
 
+> [README](./README.md) · [AI usage](./docs/AI_USAGE.md)
+
+**Contents**
+
+1. [Walkthrough Answers](#walkthrough-answers)
+2. [System Topology](#system-topology)
+3. [Order Lifecycle](#order-lifecycle)
+4. [Data Ownership & Database Invariants](#data-ownership--database-invariants)
+5. [Concurrency & Serialization Model](#concurrency--serialization-model)
+6. [Failure Modes & Recovery](#failure-modes--recovery)
+7. [Trade-Offs & Horizontal Scaling Path](#trade-offs--horizontal-scaling-path)
+
+## Walkthrough Answers
+
+### How is double assignment prevented?
+
+Three layers, so one mistake is not enough to break it:
+
+<p align="center"><img src="./docs/assets/safeguards.svg" alt="Three safeguards" width="100%"></p>
+
+1. **Row locks:** reservation locks the order and then the rider; accept locks order, offer, rider. Competing transactions queue and re-read state.
+2. **One live offer:** the partial unique index `offers_pending_unique` allows a single `PENDING` offer per order.
+3. **Last line:** `UNIQUE(assignments.order_id)` and the capacity `CHECK` reject a bad write even if application logic is wrong.
+
+Redis only suggests candidates. PostgreSQL decides.
+
+### What happens when a rider accepts after the timeout?
+
+The request gets `409`. Accept and timeout take the same locks, then read `clock_timestamp()`. If the timeout wins, the offer is already `EXPIRED`. If the late accept gets the lock first, the time check rejects it and the timeout worker or reconciler releases the reserved slot.
+
+### How do location writes scale?
+
+A ping is a Redis pipeline (`GEOADD`, heartbeat `SET EX 60`, location `HSET` and `EXPIRE`) with no PostgreSQL write. 100 riders at one ping per 5 seconds is about 20 pings per second. That is an arithmetic estimate, not a measured limit. Next steps are to shard GEO keys by city or grid cell, then use Redis Cluster.
+
+### Which riders are offered an order?
+
+Riders within 5 km with a live heartbeat, nearest first, skipping those already offered this order. Once every eligible rider has been offered, the markers reset so the order can be offered again.
+
 ## System Topology
 
 The production deployment runs in Singapore on Render (free web service + managed Key Value Redis with `noeviction`) connected to external PostgreSQL on Supabase (Singapore, Session Pooler). Setting `RUN_EMBEDDED_WORKER=true` runs the outbox publisher, BullMQ workers, and reconciler inside the API process; `src/worker/index.ts` remains a standalone entrypoint so workers can be split into independent containers without changing domain logic.
 
-```mermaid
-flowchart TD
-    Clients["Clients (Customer / Restaurant / Rider / Admin)"]
-    Gateway["Payment Webhook Sender"]
-    Proxy["Render Reverse Proxy (TLS)"]
-
-    subgraph Process["Node.js Process (src/api/server.ts)"]
-        API["Express 5 API (src/api/app.ts)"]
-        Worker["Embedded Async Loops (RUN_EMBEDDED_WORKER=true)<br/>or standalone src/worker/index.ts"]
-        Outbox["Outbox Poller (500ms)"]
-        Dispatch["BullMQ Dispatch Worker"]
-        Timeout["BullMQ Timeout Worker"]
-        Reconciler["Reconciler Loop (5s)"]
-    end
-
-    PG[("PostgreSQL (Supabase, Singapore)<br/>Authoritative State & Outbox")]
-    Redis[("Redis (Render Key Value, Singapore)<br/>noeviction")]
-
-    Clients -->|"HTTPS + Bearer JWT"| Proxy
-    Gateway -->|"HTTPS + Raw HMAC X-Signature"| Proxy
-    Proxy --> API
-    API -->|"Parameterized SQL (pg pool)"| PG
-    API -->|"GEOADD / Lua Rate Limit / Pub/Sub"| Redis
-    Redis -->|"Dedicated Subscriber SSE"| API
-    API -.->|"Boot when embedded"| Worker
-    Outbox -->|"Read/mark dispatch_outbox"| PG
-    Outbox -->|"Enqueue dispatch-{outbox.id}"| Redis
-    Redis -->|"dispatch queue"| Dispatch
-    Redis -->|"delayed timeout queue (30s)"| Timeout
-    Dispatch -->|"Atomic offer reservation"| PG
-    Timeout -->|"Atomic offer expiry + re-queue"| PG
-    Reconciler -->|"Recover overdue offers & READY orders"| PG
-```
+<p align="center"><img src="./docs/assets/architecture.svg" alt="System architecture" width="100%"></p>
 
 ### Runtime Entrypoints
 
 - **API server (`src/api/server.ts`):** Configures Express routes, mounts raw-body webhook parsing before `express.json()`, sets `keepAliveTimeout = 65000` and `headersTimeout = 66000` to stay above Render's proxy timeout, optionally boots background loops when `RUN_EMBEDDED_WORKER=true`, and handles `SIGTERM`/`SIGINT` with a 10-second forced-exit safety timer.
 - **Standalone worker (`src/worker/index.ts`):** Boots the exact same four loops (`startOutboxPublisher`, `startDispatchWorker`, `startTimeoutWorker`, `startReconciler`) for horizontal split-process deployments.
+
+## Order Lifecycle
+
+<p align="center"><img src="./docs/assets/lifecycle.svg" alt="Order lifecycle" width="100%"></p>
+
+Payment must succeed before `ACCEPTED`. Dispatch starts at `READY`. Cancellation is possible before pickup.
 
 ## Data Ownership & Database Invariants
 
@@ -93,27 +105,9 @@ On delivery, `completeAssignmentById` updates `WHERE id = $1 AND status = 'ACTIV
 
 Offer acceptance and timeout expiry contend on the same `orders -> offers -> riders` lock chain:
 
-```mermaid
-sequenceDiagram
-    participant API as Express API
-    participant PG as PostgreSQL
-    participant Outbox as Outbox Poller (500ms)
-    participant Redis as Redis / BullMQ
-    participant Dispatch as Dispatch Worker
-    participant Timeout as Timeout Worker (30s)
+<p align="center"><img src="./docs/assets/dispatch.svg" alt="Dispatch sequence" width="100%"></p>
 
-    API->>PG: Tx: transition READY + insert dispatch_outbox
-    Outbox->>PG: Phase 1: SELECT ... FOR UPDATE SKIP LOCKED (release lock)
-    Outbox->>Redis: Phase 2: enqueue dispatch-{outbox.id}
-    Outbox->>PG: Phase 3: UPDATE published_at = now()
-    Redis->>Dispatch: Deliver dispatch job
-    Dispatch->>Redis: GEOSEARCH city:1:riders:geo (5km) + heartbeat check
-    Dispatch->>PG: Tx (orders -> riders): reserve offer + reserved_offers + 1
-    Dispatch->>Redis: Schedule delayed timeout-{offer.id} (30s)
-    Note over PG,Timeout: Accept and Timeout race on orders -> offers -> riders
-    Timeout->>PG: Tx: check clock_timestamp() >= expires_at -> EXPIRE + release slot + re-queue outbox
-    API->>PG: Tx: check clock_timestamp() < expires_at -> ACCEPT + shift slot to active_orders
-```
+<p align="center"><img src="./docs/assets/accept-timeout.svg" alt="Accept versus timeout" width="100%"></p>
 
 **Why `clock_timestamp()` instead of `now()`:** PostgreSQL `now()` freezes at the beginning of the enclosing transaction. If an accept request starts at `t = 29.9s`, blocks on a row lock until `t = 30.5s`, and checks `now() >= expires_at`, it would read `29.9s` and illegally accept an expired offer. Evaluating `SELECT clock_timestamp() AS now` *after* acquiring locks reads true post-wait wall-clock time, guaranteeing strict serialization with the 30-second timeout worker and preventing late accepts (`409 OFFER_EXPIRED`).
 
