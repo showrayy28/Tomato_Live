@@ -98,6 +98,37 @@ interface RiderOffersResponse {
 }
 
 const DEFAULT_NEAR = { lat: 12.9716, lng: 77.5946 };
+export const LOGIN_BATCH_SIZE = 5;
+
+/**
+ * Maps items with bounded concurrency (preserves input order) so free-tier CPU
+ * and DB connection pools are never flooded by 100+ simultaneous bcrypt logins.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  const safeLimit = Math.max(1, concurrency);
+
+  for (let start = 0; start < items.length; start += safeLimit) {
+    const end = Math.min(start + safeLimit, items.length);
+    const batch: Promise<void>[] = [];
+
+    for (let i = start; i < end; i += 1) {
+      batch.push(
+        fn(items[i], i).then((value) => {
+          results[i] = value;
+        })
+      );
+    }
+
+    await Promise.all(batch);
+  }
+
+  return results;
+}
 
 function parsePositiveInt(flag: string, raw: string | undefined): number {
   if (raw === undefined || !/^\d+$/.test(raw)) {
@@ -464,9 +495,21 @@ export async function runSimulation(
     return res.token;
   };
 
-  const customerTokens = await Promise.all(seeded.customers.map(loginActor));
-  const restaurantTokens = await Promise.all(seeded.restaurants.map(loginActor));
-  const riderTokens = await Promise.all(seeded.riders.map(loginActor));
+  const customerTokens = await mapWithConcurrency(
+    seeded.customers,
+    LOGIN_BATCH_SIZE,
+    loginActor
+  );
+  const restaurantTokens = await mapWithConcurrency(
+    seeded.restaurants,
+    LOGIN_BATCH_SIZE,
+    loginActor
+  );
+  const riderTokens = await mapWithConcurrency(
+    seeded.riders,
+    LOGIN_BATCH_SIZE,
+    loginActor
+  );
 
   let ordersCreated = 0;
   let ordersPaid = 0;

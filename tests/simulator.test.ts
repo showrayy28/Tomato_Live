@@ -1,10 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { randomUUID } from 'crypto';
 import {
+  LOGIN_BATCH_SIZE,
   buildWebhookSignatureHeader,
   checkDbInvariants,
   computePercentile,
   formatSimulatorReport,
+  mapWithConcurrency,
   parseCliArgs,
   runSimulation,
 } from '../scripts/simulator.js';
@@ -261,6 +263,25 @@ describe('C15: Dispatch Simulator', () => {
     expect(text).toContain('Commit: abc1234');
     expect(text).toContain('Duplicate assignments: 0');
     expect(text).toContain('Capacity violations: 0');
+  });
+
+  it('bounds login concurrency via mapWithConcurrency (max LOGIN_BATCH_SIZE = 5) and preserves order', async () => {
+    expect(LOGIN_BATCH_SIZE).toBe(5);
+    const items = Array.from({ length: 14 }, (_, i) => i);
+    let inFlight = 0;
+    let maxInFlight = 0;
+
+    const results = await mapWithConcurrency(items, LOGIN_BATCH_SIZE, async (value) => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return value * 10;
+    });
+
+    expect(maxInFlight).toBeLessThanOrEqual(5);
+    expect(maxInFlight).toBe(5);
+    expect(results).toEqual(items.map((i) => i * 10));
   });
 
   it('clearly marks SQL invariants SKIPPED when --skip-db-check is set (never fakes zero)', () => {

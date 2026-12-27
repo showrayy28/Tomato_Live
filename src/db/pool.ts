@@ -12,7 +12,7 @@ export const pool = new Pool({
   connectionString: config.DATABASE_URL,
   max: config.PG_POOL_MAX, // Tunable (default 10) for Supabase Free Session Pooler safety
   idleTimeoutMillis: 30000, // Close idle clients after 30s
-  connectionTimeoutMillis: 2000, // Fail fast if connection takes > 2s
+  connectionTimeoutMillis: 15000, // 15s allows Render Free + Supabase Session Pooler burst headroom
   ssl: useSsl
     ? { rejectUnauthorized: false } // Required for managed cloud Postgres (Render/Neon)
     : undefined
