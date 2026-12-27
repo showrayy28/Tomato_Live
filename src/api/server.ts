@@ -63,6 +63,10 @@ async function main(): Promise<void> {
     logger.info(`🌍 Environment: ${config.NODE_ENV}`);
   });
 
+  // Render reverse-proxy keep-alive alignment (prevents 502s vs Node's 5s default)
+  server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
+
   if (config.RUN_EMBEDDED_WORKER) {
     logger.info('RUN_EMBEDDED_WORKER=true — starting background workers inside API process');
     embeddedWorker = await startEmbeddedWorker();

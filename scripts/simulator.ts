@@ -727,7 +727,7 @@ export async function runSimulation(
 
   return {
     commitHash: getCommitHash(),
-    environment: process.env.NODE_ENV ?? 'development',
+    environment: resolveEnvironmentLabel(options.baseUrl),
     baseUrl: options.baseUrl,
     options: {
       riders: options.riders,
@@ -753,6 +753,23 @@ export async function runSimulation(
     invariants,
     elapsedSeconds: Number(((nowImpl() - startMs) / 1000).toFixed(2)),
   };
+}
+
+export function resolveEnvironmentLabel(baseUrl: string): string {
+  try {
+    const hostname = new URL(baseUrl).hostname.toLowerCase();
+    if (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    ) {
+      return process.env.NODE_ENV ?? 'development';
+    }
+    return 'production (Render)';
+  } catch {
+    return process.env.NODE_ENV ?? 'development';
+  }
 }
 
 export function isDirectExecution(

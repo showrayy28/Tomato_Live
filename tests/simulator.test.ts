@@ -8,6 +8,7 @@ import {
   formatSimulatorReport,
   mapWithConcurrency,
   parseCliArgs,
+  resolveEnvironmentLabel,
   runSimulation,
 } from '../scripts/simulator.js';
 import { verifyWebhookSignature } from '../src/modules/payments/webhook.js';
@@ -282,6 +283,18 @@ describe('C15: Dispatch Simulator', () => {
     expect(maxInFlight).toBeLessThanOrEqual(5);
     expect(maxInFlight).toBe(5);
     expect(results).toEqual(items.map((i) => i * 10));
+  });
+
+  it('reports production (Render) for remote base URLs and local NODE_ENV for localhost', () => {
+    expect(resolveEnvironmentLabel('https://tomato-live-api-txwt.onrender.com')).toBe(
+      'production (Render)'
+    );
+    expect(resolveEnvironmentLabel('http://localhost:3000')).toBe(
+      process.env.NODE_ENV ?? 'development'
+    );
+    expect(resolveEnvironmentLabel('http://127.0.0.1:3000')).toBe(
+      process.env.NODE_ENV ?? 'development'
+    );
   });
 
   it('clearly marks SQL invariants SKIPPED when --skip-db-check is set (never fakes zero)', () => {

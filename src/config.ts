@@ -27,6 +27,7 @@ const ConfigSchema = z
 
     // Optional configs
     PG_POOL_MAX: z.coerce.number().int().min(2).max(50).default(10),
+    WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(2),
     ENABLE_EVAL_HOOKS: envBoolean.default(false),
     RUN_EMBEDDED_WORKER: envBoolean.default(false),
     ALLOW_ADMIN_SELF_REGISTER: envBoolean.default(false),

@@ -1,4 +1,5 @@
 import { Job, Worker } from 'bullmq';
+import { config } from '../config.js';
 import { logger } from '../api/middleware/logging.js';
 import {
   DISPATCH_RADIUS_KM,
@@ -111,7 +112,7 @@ export function startDispatchWorker(): Worker<DispatchJobData> {
     },
     {
       connection: bullmqConnection,
-      concurrency: 10,
+      concurrency: config.WORKER_CONCURRENCY,
     }
   );
 
