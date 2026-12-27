@@ -2,6 +2,17 @@ import { Request, Response } from 'express';
 import { pool } from '../../db/pool.js';
 import { redis } from '../../redis/client.js';
 
+// GET / - Root service info endpoint
+export async function rootServiceInfo(_req: Request, res: Response): Promise<void> {
+  res.status(200).json({
+    service: 'Tomato Live API',
+    status: 'ok',
+    docs: '/docs',
+    health: '/health',
+    ready: '/ready'
+  });
+}
+
 // GET /health - Simple liveness check
 export async function healthCheck(_req: Request, res: Response): Promise<void> {
   res.status(200).json({ status: 'ok' });

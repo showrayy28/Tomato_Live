@@ -85,6 +85,20 @@ describe('Audit fixes regression suite (C06–C12)', () => {
     expect(isDirectExecution(fileUrl, '')).toBe(false);
   });
 
+  it('GET / returns 200 JSON service info', async () => {
+    const res = await request(app).get('/');
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body).toEqual({
+      service: 'Tomato Live API',
+      status: 'ok',
+      docs: '/docs',
+      health: '/health',
+      ready: '/ready',
+    });
+  });
+
   it('returns uniform JSON 404 envelope for unknown routes instead of HTML', async () => {
     const res = await request(app).get('/api/does-not-exist');
 

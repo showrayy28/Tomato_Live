@@ -1,7 +1,7 @@
 import express from 'express';
 import { AppError, errorHandler } from '../errors.js';
 import { requestIdMiddleware, requestLoggerMiddleware } from './middleware/logging.js';
-import { healthCheck, readinessCheck } from './routes/health.js';
+import { rootServiceInfo, healthCheck, readinessCheck } from './routes/health.js';
 import { swaggerUi, openApiSpec, swaggerUiOptions } from './routes/docs.js';
 import { authRouter } from './routes/auth.js';
 import { evalRouter } from './routes/eval.js';
@@ -30,7 +30,8 @@ export function createApp() {
   // Body parser middleware
   app.use(express.json());
 
-  // Health endpoints (no auth required)
+  // Public service & health endpoints (no auth or rate limiting required)
+  app.get('/', rootServiceInfo);
   app.get('/health', healthCheck);
   app.get('/ready', readinessCheck);
 
